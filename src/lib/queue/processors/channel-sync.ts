@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { getBlockedDates } from "@/lib/booking/availability";
 import { getOtaProvider } from "@/lib/channels/provider";
 import { addMonths, todayUTC } from "@/lib/dates";
@@ -33,23 +33,12 @@ export async function processChannelSync(job: ChannelSyncJob) {
   const from = todayUTC();
   const to = addMonths(from, SYNC_HORIZON_MONTHS);
 
-  const [overrides, blockedDates] = await Promise.all([
-    db.dailyRate.findMany({
-      where: { propertyId: link.propertyId, date: { gte: from, lte: to } },
-    }),
+  // Dynamic pricing is folded in, so OTAs see the same nightly rate as the
+  // direct site.
+  const [quote, blockedDates] = await Promise.all([
+    quoteProperty(link.property, from, to),
     getBlockedDates(link.propertyId, from, to),
   ]);
-
-  const quote = buildQuote({
-    basePrice: Number(link.property.basePrice),
-    cleaningFee: Number(link.property.cleaningFee),
-    checkIn: from,
-    checkOut: to,
-    rules: link.property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [o.date.toISOString().slice(0, 10), Number(o.price)]),
-    ),
-  });
 
   const blocked = new Set(blockedDates);
   const provider = getOtaProvider(link.channel.code);

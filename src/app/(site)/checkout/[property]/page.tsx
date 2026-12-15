@@ -4,9 +4,9 @@ import { SiteHeader } from "@/components/site/site-header";
 import { CheckoutFlow } from "@/components/booking/checkout-flow";
 import { getPropertyBySlug } from "@/lib/queries/properties";
 import { db } from "@/lib/db";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { getBlockedDates, isPropertyAvailable } from "@/lib/booking/availability";
-import { addMonths, parseISODate, toISODate, todayUTC } from "@/lib/dates";
+import { addMonths, parseISODate, todayUTC } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -82,20 +82,7 @@ async function priceStay(propertyId: string, checkInISO: string, checkOutISO: st
   });
   if (!property) return null;
 
-  const overrides = await db.dailyRate.findMany({
-    where: { propertyId, date: { gte: checkIn, lt: checkOut } },
-  });
-
-  const quote = buildQuote({
-    basePrice: Number(property.basePrice),
-    cleaningFee: Number(property.cleaningFee),
-    checkIn,
-    checkOut,
-    rules: property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [toISODate(o.date), Number(o.price)]),
-    ),
-  });
+  const quote = await quoteProperty(property, checkIn, checkOut);
 
   const available = await isPropertyAvailable(propertyId, checkIn, checkOut);
 

@@ -279,6 +279,7 @@ model Property {
   units               Unit[]
   pricingRules        PricingRule[]
   dailyRates          DailyRate[]
+  dynamicPricing      DynamicPricing?
   reservations        Reservation[]
   channelProperties   ChannelProperty[]
   transactions        Transaction[]
@@ -463,6 +464,36 @@ model PricingRule {
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([propertyId])
+}
+
+// Automatic, demand-driven pricing for one property. Applied after the
+// PricingRule stack and before the min/max guardrails; DailyRate overrides
+// still win outright. Percentages are whole numbers (15 = 15%).
+model DynamicPricing {
+  propertyId String  @id
+  isEnabled  Boolean @default(false)
+
+  // Guardrails: the automatic price never leaves this band.
+  minPrice Decimal? @db.Decimal(12, 2)
+  maxPrice Decimal? @db.Decimal(12, 2)
+
+  // Demand: how many of our *other* operating homes are already booked
+  // that night.
+  demandEnabled       Boolean @default(true)
+  highDemandThreshold Int     @default(60)
+  highDemandMarkup    Decimal @default(15) @db.Decimal(6, 2)
+  lowDemandThreshold  Int     @default(20)
+  lowDemandDiscount   Decimal @default(10) @db.Decimal(6, 2)
+  lowDemandWithinDays Int     @default(14)
+
+  // Gap nights: short free runs stuck between two bookings/blocks.
+  gapEnabled   Boolean @default(true)
+  gapMaxNights Int     @default(2)
+  gapDiscount  Decimal @default(15) @db.Decimal(6, 2)
+
+  updatedAt DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 }
 
 // Explicit per-date price override; takes precedence over PricingRule output.

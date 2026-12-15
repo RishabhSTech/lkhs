@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import {
   endOfMonthUTC, startOfMonthUTC, toISODate, toUTCDate,
 } from "@/lib/dates";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { operatingProperty } from "@/lib/property/back-office";
 
 export type PropertyDay = {
@@ -40,7 +40,7 @@ export async function getPropertyMonth(propertyId: string, month: Date) {
 
   const unitIds = property.units.map((u) => u.id);
 
-  const [nights, overrides] = await Promise.all([
+  const [nights, quote] = await Promise.all([
     db.inventoryNight.findMany({
       where: { unitId: { in: unitIds }, date: { gte: monthStart, lte: monthEnd } },
       include: {
@@ -49,21 +49,8 @@ export async function getPropertyMonth(propertyId: string, month: Date) {
         },
       },
     }),
-    db.dailyRate.findMany({
-      where: { propertyId, date: { gte: monthStart, lte: monthEnd } },
-    }),
+    quoteProperty(property, monthStart, new Date(monthEnd.getTime() + 86_400_000), { cleaningFee: 0 }),
   ]);
-
-  const quote = buildQuote({
-    basePrice: Number(property.basePrice),
-    cleaningFee: 0,
-    checkIn: monthStart,
-    checkOut: new Date(monthEnd.getTime() + 86_400_000),
-    rules: property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [toISODate(o.date), Number(o.price)]),
-    ),
-  });
   const priceByDate = new Map(quote.nights.map((n) => [n.date, n]));
 
   // One row per unit so multi-unit properties stay legible.

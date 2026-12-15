@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { Prisma, type BookingSource } from "@prisma/client";
 import { db } from "@/lib/db";
 import { eachNight, toUTCDate } from "@/lib/dates";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { getNotificationProvider } from "@/lib/notifications/provider";
 import { renderTemplate } from "@/lib/notifications/templates";
 import { alertTeam } from "@/lib/notifications/alert";
@@ -102,20 +102,7 @@ export async function createReservation(input: CreateReservationInput) {
   const unitId = input.unitId ?? property.units[0]?.id;
   if (!unitId) throw new Error("This property has no bookable unit.");
 
-  const overrides = await db.dailyRate.findMany({
-    where: { propertyId: property.id, date: { gte: checkIn, lt: checkOut } },
-  });
-
-  const quote = buildQuote({
-    basePrice: Number(property.basePrice),
-    cleaningFee: Number(property.cleaningFee),
-    checkIn,
-    checkOut,
-    rules: property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [o.date.toISOString().slice(0, 10), Number(o.price)]),
-    ),
-  });
+  const quote = await quoteProperty(property, checkIn, checkOut);
 
   const source = input.source ?? "DIRECT";
   const code = generateCode();

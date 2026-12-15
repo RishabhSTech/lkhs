@@ -1,7 +1,7 @@
 import { Prisma, type BookingSource } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addDays, eachNight, parseISODate } from "@/lib/dates";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { alertTeam } from "@/lib/notifications/alert";
 import { describeImapError, fetchNewMessages, isImapAuthFailure, type ImapCredentials } from "@/lib/mailbox/client";
 import { sourceFromAddress } from "@/lib/mailbox/parse-email";
@@ -413,15 +413,7 @@ export async function upsertBookingFromEmail(args: {
       total: extraction.amountTotal,
     };
   } else {
-    const overrides = await db.dailyRate.findMany({ where: { propertyId: property.id, date: { gte: checkIn, lt: checkOut } } });
-    const quote = buildQuote({
-      basePrice: Number(property.basePrice),
-      cleaningFee: Number(property.cleaningFee),
-      checkIn,
-      checkOut,
-      rules: property.pricingRules,
-      dailyRateOverrides: Object.fromEntries(overrides.map((o) => [o.date.toISOString().slice(0, 10), Number(o.price)])),
-    });
+    const quote = await quoteProperty(property, checkIn, checkOut);
     pricing = {
       nightlyRate: quote.averageNightlyRate,
       subtotal: quote.subtotal,

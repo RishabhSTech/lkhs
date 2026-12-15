@@ -1,5 +1,5 @@
 import type { PricingRule } from "@prisma/client";
-import { eachNight, isWeekendNight, toISODate } from "@/lib/dates";
+import { addDays, eachNight, isWeekendNight, parseISODate, toISODate, todayUTC } from "@/lib/dates";
 
 export type NightPrice = {
   date: string;
@@ -16,8 +16,40 @@ export type QuoteInput = {
   rules: PricingRule[];
   /** Explicit per-date overrides keyed by ISO date; these win over rules. */
   dailyRateOverrides?: Record<string, number>;
+  /** Automatic demand/gap adjustments, applied after rules. */
+  dynamic?: DynamicPricingContext | null;
   taxRate?: number;
+  /** Injectable "today" so tests are deterministic. */
+  today?: Date;
 };
+
+/** Plain-number version of the DynamicPricing row (percentages as 15 = 15%). */
+export type DynamicPricingConfig = {
+  minPrice: number | null;
+  maxPrice: number | null;
+  demand: {
+    highThreshold: number;
+    highMarkup: number;
+    lowThreshold: number;
+    lowDiscount: number;
+    lowWithinDays: number;
+  } | null;
+  gap: { maxNights: number; discount: number } | null;
+};
+
+export type DynamicPricingContext = {
+  config: DynamicPricingConfig;
+  /** % (0-100) of the other operating homes booked, keyed by ISO date. */
+  demandByDate: Record<string, number>;
+  /** ISO dates that sit in a short free run between two occupied nights. */
+  gapNights: string[];
+};
+
+export const DEMAND_HIGH_LABEL = "High demand";
+export const DEMAND_LOW_LABEL = "Quiet night";
+export const GAP_NIGHT_LABEL = "Gap night";
+export const FLOOR_LABEL = "Minimum price";
+export const CEILING_LABEL = "Maximum price";
 
 export type Quote = {
   nights: NightPrice[];
@@ -31,6 +63,91 @@ export type Quote = {
 };
 
 const GST_RATE = 0.12;
+const DAY_MS = 86_400_000;
+
+/**
+ * Free nights that are hard to sell because they are trapped between two
+ * occupied nights, e.g. a single Tuesday between a weekend stay and a
+ * Wednesday arrival. Only runs bounded on BOTH sides count, and only within
+ * [from, to). `occupied` holds ISO dates of booked or blocked nights.
+ */
+export function findGapNights(
+  occupied: Set<string>,
+  from: Date,
+  to: Date,
+  maxNights: number,
+): string[] {
+  if (maxNights < 1) return [];
+  const gaps: string[] = [];
+  const fromISO = toISODate(from);
+  const toISO = toISODate(to);
+  // Look just past the window so runs that straddle its edges are measured whole.
+  const scanFrom = addDays(from, -maxNights);
+  const scanTo = addDays(to, maxNights);
+
+  let run: string[] = [];
+  let boundedBefore = false;
+  for (let d = scanFrom; d <= scanTo; d = addDays(d, 1)) {
+    const iso = toISODate(d);
+    if (occupied.has(iso)) {
+      if (boundedBefore && run.length > 0 && run.length <= maxNights) {
+        for (const n of run) if (n >= fromISO && n < toISO) gaps.push(n);
+      }
+      run = [];
+      boundedBefore = true;
+    } else {
+      run.push(iso);
+      if (run.length > maxNights) boundedBefore = false;
+    }
+  }
+  return gaps;
+}
+
+/** The demand/gap step for one night. Returns the new price and labels. */
+export function applyDynamic(
+  price: number,
+  iso: string,
+  today: Date,
+  ctx: DynamicPricingContext,
+  gapSet: Set<string>,
+): { price: number; labels: string[] } {
+  const { config } = ctx;
+  const labels: string[] = [];
+  let next = price;
+
+  if (config.demand) {
+    const occupancy = ctx.demandByDate[iso];
+    const daysOut = Math.round((parseISODate(iso).getTime() - today.getTime()) / DAY_MS);
+    if (occupancy !== undefined && occupancy >= config.demand.highThreshold && config.demand.highMarkup) {
+      next += (next * config.demand.highMarkup) / 100;
+      labels.push(`${DEMAND_HIGH_LABEL} +${config.demand.highMarkup}%`);
+    } else if (
+      occupancy !== undefined &&
+      occupancy < config.demand.lowThreshold &&
+      daysOut >= 0 &&
+      daysOut <= config.demand.lowWithinDays &&
+      config.demand.lowDiscount
+    ) {
+      next -= (next * config.demand.lowDiscount) / 100;
+      labels.push(`${DEMAND_LOW_LABEL} -${config.demand.lowDiscount}%`);
+    }
+  }
+
+  if (config.gap && config.gap.discount && gapSet.has(iso)) {
+    next -= (next * config.gap.discount) / 100;
+    labels.push(`${GAP_NIGHT_LABEL} -${config.gap.discount}%`);
+  }
+
+  if (config.minPrice != null && next < config.minPrice) {
+    next = config.minPrice;
+    labels.push(FLOOR_LABEL);
+  } else if (config.maxPrice != null && next > config.maxPrice) {
+    next = config.maxPrice;
+    labels.push(CEILING_LABEL);
+  }
+
+  return { price: next, labels };
+}
 
 function ruleApplies(
   rule: PricingRule,
@@ -73,7 +190,9 @@ function applyAdjustment(price: number, rule: PricingRule): number {
 
 /**
  * Prices each night independently: explicit DailyRate overrides win outright,
- * otherwise active rules stack in priority order on top of the base price.
+ * otherwise active rules stack in priority order on top of the base price,
+ * then dynamic pricing (demand, gap nights) adjusts the result and the
+ * min/max guardrails clamp it.
  */
 export function buildQuote({
   basePrice,
@@ -82,7 +201,9 @@ export function buildQuote({
   checkOut,
   rules,
   dailyRateOverrides = {},
+  dynamic = null,
   taxRate = GST_RATE,
+  today = todayUTC(),
 }: QuoteInput): Quote {
   const nightDates = eachNight(checkIn, checkOut);
   const nightCount = nightDates.length;
@@ -92,6 +213,7 @@ export function buildQuote({
   );
 
   const sortedRules = [...rules].sort((a, b) => b.priority - a.priority);
+  const gapSet = new Set(dynamic?.gapNights ?? []);
 
   const nights: NightPrice[] = nightDates.map((night) => {
     const iso = toISODate(night);
@@ -114,6 +236,12 @@ export function buildQuote({
         price = applyAdjustment(price, rule);
         appliedRules.push(rule.name);
       }
+    }
+
+    if (dynamic) {
+      const adjusted = applyDynamic(price, iso, today, dynamic, gapSet);
+      price = adjusted.price;
+      appliedRules.push(...adjusted.labels);
     }
 
     return { date: iso, basePrice, price: Math.round(price), appliedRules };

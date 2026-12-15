@@ -1,8 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
-import { parseISODate, toISODate } from "@/lib/dates";
+import { parseISODate } from "@/lib/dates";
 import { isPropertyAvailable } from "@/lib/booking/availability";
-import { buildQuote } from "@/lib/pricing/engine";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { alertTeam } from "@/lib/notifications/alert";
 
 /**
@@ -182,25 +182,13 @@ async function checkAvailabilityAndPrice(input: {
   }
   if (checkOut <= checkIn) return { forModel: { error: "Check-out must be after check-in." }, cards: [] };
 
-  const [available, overrides] = await Promise.all([
-    isPropertyAvailable(property.id, checkIn, checkOut),
-    db.dailyRate.findMany({ where: { propertyId: property.id, date: { gte: checkIn, lt: checkOut } } }),
-  ]);
+  const available = await isPropertyAvailable(property.id, checkIn, checkOut);
 
   if (!available) {
     return { forModel: { available: false, propertyName: property.name }, cards: [card()] };
   }
 
-  const quote = buildQuote({
-    basePrice: Number(property.basePrice),
-    cleaningFee: Number(property.cleaningFee),
-    checkIn,
-    checkOut,
-    rules: property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [toISODate(o.date), Number(o.price)]),
-    ),
-  });
+  const quote = await quoteProperty(property, checkIn, checkOut);
 
   return {
     forModel: {

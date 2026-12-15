@@ -2,10 +2,15 @@ import Link from "next/link";
 import { AdminPage, PageHeader } from "@/components/admin/page-header";
 import { db } from "@/lib/db";
 import { buildQuote } from "@/lib/pricing/engine";
-import { addDays, addMonths, todayUTC } from "@/lib/dates";
-import { formatDateShort, formatINR } from "@/lib/format";
+import { loadDynamicContext, toEditorSettings } from "@/lib/pricing/quote";
+import { addDays, addMonths, toISODate, todayUTC } from "@/lib/dates";
+import { formatINR } from "@/lib/format";
 import { PricingRuleEditor } from "@/components/admin/pricing-rule-editor";
 import { DailyRateEditor } from "@/components/admin/daily-rate-editor";
+import { DynamicPricingEditor } from "@/components/admin/dynamic-pricing-editor";
+import { NightPriceList } from "@/components/admin/night-price-list";
+
+const PREVIEW_NIGHTS = 14;
 import { requirePortfolioAccess } from "@/lib/auth/guards";
 import { INVENTORY_ROLES } from "@/lib/auth/roles";
 
@@ -20,27 +25,44 @@ export default async function PricingPage() {
     include: {
       pricingRules: { orderBy: { priority: "desc" } },
       dailyRates: { where: { date: { gte: today, lte: horizon } }, orderBy: { date: "asc" } },
+      dynamicPricing: true,
     },
     orderBy: { name: "asc" },
   });
+
+  const previewEnd = addDays(today, PREVIEW_NIGHTS);
+  const dynamicContexts = await Promise.all(
+    properties.map((p) => loadDynamicContext(p.id, today, previewEnd, p.dynamicPricing)),
+  );
 
   return (
     <AdminPage>
       <PageHeader
         title="Pricing"
-        description="Base rates and the rules layered on top of them."
+        description="Base rates, the rules layered on top of them, and automatic dynamic pricing."
       />
 
       <div className="mt-6 space-y-5">
-        {properties.map((property) => {
-          // Preview the next seven nights with the rules actually applied.
-          const preview = buildQuote({
-            basePrice: Number(property.basePrice),
-            cleaningFee: 0,
-            checkIn: today,
-            checkOut: addDays(today, 7),
-            rules: property.pricingRules,
+        {properties.map((property, index) => {
+          // Preview the next two weeks as a guest booking each night on its
+          // own today would be quoted. Quoting the fortnight as one stay
+          // would wrongly trigger stay-length rules (e.g. 7+ night discount).
+          const overrides = Object.fromEntries(
+            property.dailyRates.map((o) => [toISODate(o.date), Number(o.price)]),
+          );
+          const previewNights = Array.from({ length: PREVIEW_NIGHTS }, (_, i) => {
+            const night = addDays(today, i);
+            return buildQuote({
+              basePrice: Number(property.basePrice),
+              cleaningFee: 0,
+              checkIn: night,
+              checkOut: addDays(night, 1),
+              rules: property.pricingRules,
+              dailyRateOverrides: overrides,
+              dynamic: dynamicContexts[index],
+            }).nights[0];
           });
+          const dp = property.dynamicPricing;
 
           return (
             <section
@@ -57,6 +79,11 @@ export default async function PricingPage() {
                   </Link>
                   <p className="text-xs text-muted-foreground">
                     Base rate {formatINR(Number(property.basePrice))} / night
+                    {dp?.isEnabled && (
+                      <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                        Dynamic pricing on
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -81,38 +108,18 @@ export default async function PricingPage() {
                       price: Number(o.price),
                     }))}
                   />
+                  <DynamicPricingEditor
+                    propertyId={property.id}
+                    basePrice={Number(property.basePrice)}
+                    initial={toEditorSettings(dp)}
+                  />
                 </div>
 
                 <div>
                   <h3 className="text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
-                    Next seven nights
+                    Next {PREVIEW_NIGHTS} nights
                   </h3>
-                  <ul className="mt-3 space-y-1.5">
-                    {preview.nights.map((night) => (
-                      <li
-                        key={night.date}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="text-muted-foreground">
-                          {formatDateShort(night.date)}
-                          {night.appliedRules.length > 0 && (
-                            <span className="ml-2 text-xs">
-                              {night.appliedRules.join(", ")}
-                            </span>
-                          )}
-                        </span>
-                        <span
-                          className={
-                            night.price !== night.basePrice
-                              ? "font-medium tabular-nums text-primary"
-                              : "tabular-nums text-foreground"
-                          }
-                        >
-                          {formatINR(night.price)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <NightPriceList nights={previewNights} />
                 </div>
               </div>
             </section>

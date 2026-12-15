@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { parseISODate, toISODate } from "@/lib/dates";
-import { buildQuote } from "@/lib/pricing/engine";
+import { parseISODate } from "@/lib/dates";
+import { quoteProperty } from "@/lib/pricing/quote";
 import { isPropertyAvailable } from "@/lib/booking/availability";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -41,20 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "That home is no longer listed." }, { status: 404 });
   }
 
-  const overrides = await db.dailyRate.findMany({
-    where: { propertyId: property.id, date: { gte: checkIn, lt: checkOut } },
-  });
-
-  const quote = buildQuote({
-    basePrice: Number(property.basePrice),
-    cleaningFee: Number(property.cleaningFee),
-    checkIn,
-    checkOut,
-    rules: property.pricingRules,
-    dailyRateOverrides: Object.fromEntries(
-      overrides.map((o) => [toISODate(o.date), Number(o.price)]),
-    ),
-  });
+  const quote = await quoteProperty(property, checkIn, checkOut);
 
   const available = await isPropertyAvailable(property.id, checkIn, checkOut);
 

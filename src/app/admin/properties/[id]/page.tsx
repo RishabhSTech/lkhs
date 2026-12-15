@@ -12,6 +12,8 @@ import { PropertyDetailsEditor } from "@/components/admin/property-details-edito
 import { PhotoManager } from "@/components/admin/photo-manager";
 import { BasePricingEditor } from "@/components/admin/base-pricing-editor";
 import { PricingRuleEditor } from "@/components/admin/pricing-rule-editor";
+import { DynamicPricingEditor } from "@/components/admin/dynamic-pricing-editor";
+import { toEditorSettings } from "@/lib/pricing/quote";
 import { DailyRateEditor } from "@/components/admin/daily-rate-editor";
 import { ReviewRow } from "@/components/admin/review-row";
 import { ReviewImportForm } from "@/components/admin/review-import-form";
@@ -47,6 +49,7 @@ export default async function AdminPropertyPage({
       units: true,
       pricingRules: { orderBy: { priority: "desc" } },
       dailyRates: { where: { date: { gte: today, lte: pricingHorizon } }, orderBy: { date: "asc" } },
+      dynamicPricing: true,
       transactions: { select: PL_TRANSACTION_SELECT },
       reviews: {
         include: {
@@ -285,6 +288,15 @@ export default async function AdminPropertyPage({
               }))}
             />
           </Card>
+
+          <section className="soft-card p-5">
+            <DynamicPricingEditor
+              embedded
+              propertyId={property.id}
+              basePrice={Number(property.basePrice)}
+              initial={toEditorSettings(property.dynamicPricing)}
+            />
+          </section>
         </TabsContent>
 
         <TabsContent value="channels" className="mt-5">
