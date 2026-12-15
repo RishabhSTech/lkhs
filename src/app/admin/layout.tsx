@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { after } from "next/server";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AdminMobileNav } from "@/components/admin/admin-mobile-nav";
 import { AdminTopBar } from "@/components/admin/admin-top-bar";
@@ -11,6 +12,7 @@ import { getUnreadNotifications } from "@/lib/queries/admin-metrics";
 import { getExpenseCategories } from "@/lib/queries/finance";
 import { db } from "@/lib/db";
 import { operatingProperty } from "@/lib/property/back-office";
+import { pollMailboxIfDue } from "@/lib/mailbox/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,13 @@ export const viewport: Viewport = {
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const { user, isDemoFallback } = await getCurrentAdminUser();
   const scope = await getPropertyScope(user);
+
+  // Keeps booking emails flowing in without depending on the background
+  // worker: once the page is sent, check the inbox if it hasn't been checked
+  // in the last 5 minutes. Never slows the page down or breaks it.
+  after(() =>
+    pollMailboxIfDue().catch((error) => console.error("[mailbox] background check failed", error)),
+  );
 
   const [notifications, properties, categories, staff] = await Promise.all([
     scope ? Promise.resolve([]) : getUnreadNotifications(),

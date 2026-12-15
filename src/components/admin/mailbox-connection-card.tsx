@@ -147,6 +147,24 @@ export function MailboxConnectionCard({
         </div>
       )}
 
+      {integration?.status === "ERROR" && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/25 bg-destructive/5 p-3">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-foreground">
+            <span className="font-semibold">Not importing bookings right now.</span>{" "}
+            {integration.lastSyncAt
+              ? `Last good check ${new Date(integration.lastSyncAt).toLocaleString()}.`
+              : "It hasn't checked the inbox yet."}{" "}
+            {integration.lastError ? `Reason: ${integration.lastError}. ` : ""}
+            It retries every 30 minutes and catches up on everything it missed. If the mailbox
+            password changed, enter the new one below.
+          </p>
+          <Button variant="outline" size="sm" onClick={syncNow} disabled={syncing}>
+            {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            Try again now
+          </Button>
+        </div>
+      )}
+
       {showForm && (
         <div className="mt-4 space-y-4 border-t border-border pt-4">
           <div className="grid gap-4 sm:grid-cols-2">

@@ -41,7 +41,7 @@ const recurringExpensesWorker = new Worker(
 
 const mailboxPollWorker = new Worker(
   QUEUE_NAMES.mailboxPoll,
-  async () => processMailboxPoll(),
+  async (job) => processMailboxPoll(job.data ?? {}),
   { connection },
 );
 

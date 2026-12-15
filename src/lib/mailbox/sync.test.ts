@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { parseISODate } from "@/lib/dates";
-import { upsertBookingFromEmail } from "./sync";
+import { isPollDue, shouldPoll, upsertBookingFromEmail } from "./sync";
 import type { ExtractedBookingInfo } from "./extract-booking-info";
 
 /**
@@ -172,5 +172,50 @@ describe("upsertBookingFromEmail", () => {
     // The raw email is preserved as a message rather than lost.
     const loggedMessage = await db.message.findFirst({ where: { subject: { contains: "manual reconciliation" } } });
     expect(loggedMessage).not.toBeNull();
+  });
+});
+
+describe("shouldPoll", () => {
+  const now = new Date("2026-12-16T10:00:00Z");
+  const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000);
+
+  it("checks a connected mailbox every time", () => {
+    expect(shouldPoll({ status: "CONNECTED", updatedAt: minutesAgo(1) }, now)).toBe(true);
+  });
+
+  it("retries a broken mailbox every half hour so it recovers on its own", () => {
+    expect(shouldPoll({ status: "ERROR", updatedAt: minutesAgo(10) }, now)).toBe(false);
+    expect(shouldPoll({ status: "ERROR", updatedAt: minutesAgo(30) }, now)).toBe(true);
+    // The real case: marked broken by a network blip days ago.
+    expect(shouldPoll({ status: "ERROR", updatedAt: minutesAgo(60 * 24 * 11) }, now)).toBe(true);
+  });
+
+  it("leaves a deliberately disconnected mailbox alone", () => {
+    expect(shouldPoll({ status: "DISCONNECTED", updatedAt: minutesAgo(600) }, now)).toBe(false);
+  });
+});
+
+describe("isPollDue", () => {
+  const now = new Date("2026-12-16T10:00:00Z");
+  const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000);
+  const connected = { status: "CONNECTED", updatedAt: minutesAgo(1), pollLeaseUntil: null };
+
+  it("checks a connected inbox every 5 minutes", () => {
+    expect(isPollDue({ ...connected, lastSyncAt: minutesAgo(2) }, now)).toBe(false);
+    expect(isPollDue({ ...connected, lastSyncAt: minutesAgo(5) }, now)).toBe(true);
+    expect(isPollDue({ ...connected, lastSyncAt: null }, now)).toBe(true);
+  });
+
+  it("never starts a second check while one is running", () => {
+    const running = { ...connected, lastSyncAt: minutesAgo(60), pollLeaseUntil: new Date(now.getTime() + 60_000) };
+    expect(isPollDue(running, now)).toBe(false);
+    // A check that died leaves an expired lock behind - that mustn't block forever.
+    expect(isPollDue({ ...running, pollLeaseUntil: minutesAgo(1) }, now)).toBe(true);
+  });
+
+  it("retries a broken inbox every half hour", () => {
+    const broken = { status: "ERROR", lastSyncAt: minutesAgo(60 * 24), pollLeaseUntil: null };
+    expect(isPollDue({ ...broken, updatedAt: minutesAgo(5) }, now)).toBe(false);
+    expect(isPollDue({ ...broken, updatedAt: minutesAgo(31) }, now)).toBe(true);
   });
 });

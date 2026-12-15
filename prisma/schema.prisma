@@ -756,6 +756,10 @@ model MailboxIntegration {
   // of the mailbox being switched off on the first blip.
   consecutiveFailures Int                   @default(0)
   lastError         String?
+  // Set while a check of the inbox is running, so two checks started at
+  // once (an admin page visit, the scheduled job, Sync now) never import
+  // the same email twice. Expires on its own if a check dies midway.
+  pollLeaseUntil    DateTime?
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 }

@@ -128,11 +128,14 @@ export async function enqueueReservationExpiry(job: ReservationExpiryJob) {
 
 /** Manual "Sync now" trigger - the scheduled poll (see scripts/worker.ts) runs
  * on its own timer regardless. */
-export async function enqueueMailboxPoll() {
+export type MailboxPollJob = { force?: boolean };
+
+/** `force` skips the half-hourly wait for a mailbox marked broken ("Sync now"). */
+export async function enqueueMailboxPoll(data: MailboxPollJob = {}) {
   const queue = getQueue(QUEUE_NAMES.mailboxPoll);
   if (!queue) {
     console.warn("[queue] REDIS_URL not set - mailbox sync-now skipped.");
     return null;
   }
-  return withEnqueueTimeout("mailbox-poll(manual)", queue.add("poll", {}));
+  return withEnqueueTimeout("mailbox-poll(manual)", queue.add("poll", data));
 }

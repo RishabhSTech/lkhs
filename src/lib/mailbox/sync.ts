@@ -48,6 +48,17 @@ const SEARCH_WINDOW_DAYS = 2;
 // mailbox being unreachable before anyone is alerted. One-off network blips
 // recover on their own.
 const FAILURES_BEFORE_ALERT = 6;
+// A mailbox marked broken is still retried this often, so it recovers on its
+// own (a password fixed in Hostinger, an old network-blip ERROR) instead of
+// staying off until someone reconnects it - which is how bookings went
+// missing for days. Slow enough that a truly wrong password can't get the
+// account locked by the mail host.
+const RETRY_BROKEN_EVERY_MS = 30 * 60 * 1000;
+// How often the inbox is checked when nothing else is wrong.
+const POLL_EVERY_MS = 5 * 60 * 1000;
+// Longest a single check may hold the lock; a check that dies midway frees
+// it after this.
+const POLL_LEASE_MS = 10 * 60 * 1000;
 
 const OTA_LABELS: Record<string, string> = {
   AIRBNB: "Airbnb",
@@ -68,11 +79,56 @@ type Envelope = { from: string; subject: string; receivedAt: Date };
  * throws for an individual bad email - each message's outcome is isolated so
  * one malformed email can't stall the whole poll.
  */
-export async function runMailboxPoll(): Promise<PollSummary> {
+export async function runMailboxPoll({ force = false }: { force?: boolean } = {}): Promise<PollSummary> {
   const integration = await getMailboxIntegration();
-  if (!integration || integration.status !== "CONNECTED") {
+  if (!integration || !(shouldPoll(integration) || (force && integration.status === "ERROR"))) {
     return { processed: 0, failed: 0, skipped: 0 };
   }
+  // Only one check at a time, whoever started it.
+  const now = new Date();
+  const claimed = await db.mailboxIntegration.updateMany({
+    where: { id: integration.id, OR: [{ pollLeaseUntil: null }, { pollLeaseUntil: { lt: now } }] },
+    data: { pollLeaseUntil: new Date(now.getTime() + POLL_LEASE_MS) },
+  });
+  if (claimed.count === 0) return { processed: 0, failed: 0, skipped: 0 };
+
+  try {
+    return await pollInbox(integration);
+  } finally {
+    await db.mailboxIntegration
+      .update({ where: { id: integration.id }, data: { pollLeaseUntil: null } })
+      .catch((error) => console.error("[mailbox] could not release the poll lock", error));
+  }
+}
+
+/**
+ * Checks the inbox if it's due: every 5 minutes, or every 30 for a mailbox
+ * marked broken. Called on every back-office page load (after the page is
+ * sent) and by the scheduled job, so the import keeps running with or
+ * without the background worker.
+ */
+export async function pollMailboxIfDue(now = new Date()) {
+  const integration = await db.mailboxIntegration.findFirst({
+    orderBy: { createdAt: "desc" },
+    select: { status: true, updatedAt: true, lastSyncAt: true, pollLeaseUntil: true },
+  });
+  if (!integration || !isPollDue(integration, now)) return null;
+  return runMailboxPoll();
+}
+
+export function isPollDue(
+  integration: { status: string; updatedAt: Date; lastSyncAt: Date | null; pollLeaseUntil: Date | null },
+  now = new Date(),
+) {
+  if (integration.pollLeaseUntil && integration.pollLeaseUntil > now) return false;
+  if (integration.status === "CONNECTED") {
+    return !integration.lastSyncAt || now.getTime() - integration.lastSyncAt.getTime() >= POLL_EVERY_MS;
+  }
+  return shouldPoll(integration, now);
+}
+
+async function pollInbox(integration: NonNullable<Awaited<ReturnType<typeof getMailboxIntegration>>>): Promise<PollSummary> {
+  const wasBroken = integration.status === "ERROR";
 
   const summary: PollSummary = { processed: 0, failed: 0, skipped: 0 };
   const creds: ImapCredentials = {
@@ -99,6 +155,8 @@ export async function runMailboxPoll(): Promise<PollSummary> {
         where: { id: integration.id },
         data: { status: "ERROR", lastError: reason, consecutiveFailures: { increment: 1 } },
       });
+      // Already known to be broken: the half-hourly retry shouldn't alert again.
+      if (wasBroken) return summary;
       await alertTeam({
         type: "OTA_SYNC_FAILED",
         title: "Mailbox OTA sync is broken",
@@ -216,7 +274,31 @@ export async function runMailboxPoll(): Promise<PollSummary> {
     where: { id: integration.id },
     data: { lastSyncAt: new Date(), status: "CONNECTED", consecutiveFailures: 0, lastError: null },
   });
+
+  if (wasBroken) {
+    // lastSyncAt was kept while it was broken, so this poll searched back to
+    // the last good one and caught up on everything that arrived meanwhile.
+    await alertTeam({
+      type: "OTA_SYNC_FAILED",
+      title: "Mailbox import is working again",
+      body: `Reconnected to ${integration.email} and caught up on emails since ${(integration.lastSyncAt ?? new Date()).toDateString()}: ${summary.processed} imported, ${summary.failed} failed.`,
+      severity: "INFO",
+      link: "/admin/settings/integrations",
+    });
+  }
   return summary;
+}
+
+/** CONNECTED mailboxes are checked every poll; broken ones every half hour; disconnected ones never. */
+export function shouldPoll(
+  integration: { status: string; updatedAt: Date },
+  now = new Date(),
+): boolean {
+  if (integration.status === "CONNECTED") return true;
+  if (integration.status === "ERROR") {
+    return now.getTime() - integration.updatedAt.getTime() >= RETRY_BROKEN_EVERY_MS;
+  }
+  return false;
 }
 
 export async function ingestInquiryMessage(args: {
