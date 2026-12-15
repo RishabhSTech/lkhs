@@ -139,7 +139,7 @@ async function pollInbox(integration: NonNullable<Awaited<ReturnType<typeof getM
     pass: decrypt(integration.passwordEncrypted),
   };
 
-  const since = integration.lastSyncAt ?? addDays(new Date(), -SEARCH_WINDOW_DAYS);
+  const since = await searchSince(integration.lastSyncAt);
 
   let messages: Awaited<ReturnType<typeof fetchNewMessages>>;
   try {
@@ -287,6 +287,69 @@ async function pollInbox(integration: NonNullable<Awaited<ReturnType<typeof getM
     });
   }
   return summary;
+}
+
+// Emails sent for a retry are fetched again for up to this long, even if
+// they arrived before the last check.
+const RETRY_FAILED_FOR_DAYS = 30;
+const RETRY_REQUESTED = "Sent for a retry.";
+
+/**
+ * How far back to search: since the last good check, or further back to
+ * the oldest email someone sent for a retry - otherwise an email older than
+ * the last check would never be fetched again. (Other FAILED emails, like a
+ * possible double-booking, are deliberately not re-fetched on every poll.)
+ */
+async function searchSince(lastSyncAt: Date | null): Promise<Date> {
+  const base = lastSyncAt ?? addDays(new Date(), -SEARCH_WINDOW_DAYS);
+  const oldestFailed = await db.processedEmailMessage.findFirst({
+    where: { status: "FAILED", error: RETRY_REQUESTED, receivedAt: { gte: addDays(new Date(), -RETRY_FAILED_FOR_DAYS), lt: base } },
+    orderBy: { receivedAt: "asc" },
+    select: { receivedAt: true },
+  });
+  // IMAP SINCE is by day, so the day before keeps a timezone edge from dropping it.
+  return oldestFailed ? addDays(oldestFailed.receivedAt, -1) : base;
+}
+
+/**
+ * Sends booking emails that were set aside ("Needs review") through the
+ * import again - after a property was added, activated or renamed so they
+ * can now be matched. Their placeholder message is removed; if a booking
+ * still can't be imported it is logged again exactly as before.
+ */
+export async function retrySkippedBookings() {
+  const skipped = await db.processedEmailMessage.findMany({
+    where: skippedBookingsWhere(),
+    select: { id: true, messageId: true },
+  });
+  if (skipped.length === 0) return 0;
+
+  const messageIds = skipped.map((s) => s.messageId).filter((id): id is string => Boolean(id));
+  await db.$transaction([
+    db.processedEmailMessage.updateMany({
+      where: { id: { in: skipped.map((s) => s.id) } },
+      data: { status: "FAILED", error: RETRY_REQUESTED, messageId: null },
+    }),
+    // Only the import's own placeholder messages, and only if nothing else points at them.
+    db.message.deleteMany({
+      where: { id: { in: messageIds }, channel: "OTA", direction: "INBOUND", processedEmailMessages: { none: {} } },
+    }),
+  ]);
+  return skipped.length;
+}
+
+/** Booking emails set aside in the last 30 days - what "Retry skipped bookings" acts on. */
+function skippedBookingsWhere(): Prisma.ProcessedEmailMessageWhereInput {
+  return {
+    status: "NEEDS_REVIEW",
+    classification: { in: ["BOOKING_CONFIRMED", "BOOKING_MODIFIED", "BOOKING_CANCELLED"] },
+    reservationId: null,
+    receivedAt: { gte: addDays(new Date(), -RETRY_FAILED_FOR_DAYS) },
+  };
+}
+
+export function countSkippedBookings() {
+  return db.processedEmailMessage.count({ where: skippedBookingsWhere() });
 }
 
 /** CONNECTED mailboxes are checked every poll; broken ones every half hour; disconnected ones never. */

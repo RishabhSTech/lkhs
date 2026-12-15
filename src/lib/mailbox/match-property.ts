@@ -30,8 +30,10 @@ export async function matchPropertyByHint(hint: string): Promise<{ propertyId: s
   const trimmed = hint.trim();
   if (!trimmed) return null;
 
+  // Every property, not just ACTIVE ones: a booking email proves the
+  // listing is live on that site, even if the home is set to Inactive here
+  // (e.g. not on our own website yet) - skipping it lost real bookings.
   const properties = await db.property.findMany({
-    where: { status: "ACTIVE" },
     select: { id: true, name: true, locationArea: true },
   });
   if (properties.length === 0) return null;

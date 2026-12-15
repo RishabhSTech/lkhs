@@ -3,6 +3,8 @@ import { ArrowLeft, AlertTriangle } from "lucide-react";
 import { AdminPage, PageHeader } from "@/components/admin/page-header";
 import { Badge } from "@/components/ui/badge";
 import { MailboxConnectionCard } from "@/components/admin/mailbox-connection-card";
+import { RetrySkippedBookingsButton } from "@/components/admin/retry-skipped-bookings-button";
+import { countSkippedBookings } from "@/lib/mailbox/sync";
 import { AnthropicConnectionCard } from "@/components/admin/anthropic-connection-card";
 import { db } from "@/lib/db";
 import { formatDateLong } from "@/lib/format";
@@ -33,7 +35,7 @@ const OTA_LABELS: Record<string, string> = {
 
 export default async function IntegrationsPage() {
   await requirePortfolioAccess(SETTINGS_ROLES);
-  const [integration, anthropicIntegration, recent] = await Promise.all([
+  const [integration, anthropicIntegration, recent, skippedBookings] = await Promise.all([
     db.mailboxIntegration.findFirst({ orderBy: { createdAt: "desc" } }),
     db.anthropicIntegration.findFirst({ orderBy: { createdAt: "desc" } }),
     db.processedEmailMessage.findMany({
@@ -44,6 +46,7 @@ export default async function IntegrationsPage() {
         reservation: { select: { id: true, code: true } },
       },
     }),
+    countSkippedBookings(),
   ]);
 
   return (
@@ -95,11 +98,14 @@ export default async function IntegrationsPage() {
         />
 
         <section className="soft-card">
-          <div className="border-b border-border p-5">
-            <h2 className="text-sm font-semibold text-foreground">Recently parsed emails</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Every email checked, and exactly what happened to it - nothing here is hidden.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-5">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Recently parsed emails</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Every email checked, and exactly what happened to it - nothing here is hidden.
+              </p>
+            </div>
+            {skippedBookings > 0 && integration && <RetrySkippedBookingsButton count={skippedBookings} />}
           </div>
 
           {recent.length === 0 ? (

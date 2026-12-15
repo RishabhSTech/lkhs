@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { parseISODate } from "@/lib/dates";
-import { isPollDue, shouldPoll, upsertBookingFromEmail } from "./sync";
+import { isPollDue, retrySkippedBookings, shouldPoll, upsertBookingFromEmail } from "./sync";
 import type { ExtractedBookingInfo } from "./extract-booking-info";
 
 /**
@@ -217,5 +217,36 @@ describe("isPollDue", () => {
     const broken = { status: "ERROR", lastSyncAt: minutesAgo(60 * 24), pollLeaseUntil: null };
     expect(isPollDue({ ...broken, updatedAt: minutesAgo(5) }, now)).toBe(false);
     expect(isPollDue({ ...broken, updatedAt: minutesAgo(31) }, now)).toBe(true);
+  });
+});
+
+describe("retrySkippedBookings", () => {
+  const marker = `vitest-retry-${Date.now()}`;
+
+  afterAll(async () => {
+    await db.processedEmailMessage.deleteMany({ where: { emailMessageId: { startsWith: marker } } });
+    await db.message.deleteMany({ where: { subject: { startsWith: marker } } });
+  });
+
+  it("sends skipped booking emails back through the import, leaving inquiries alone", async () => {
+    const placeholder = await db.message.create({
+      data: { channel: "OTA", source: "AIRBNB", direction: "INBOUND", subject: `${marker} booking`, body: "x", status: "DELIVERED" },
+    });
+    const base = { receivedAt: new Date(), fromAddress: "automated@airbnb.com", subject: "x", source: "AIRBNB" as const };
+    await db.processedEmailMessage.create({
+      data: { ...base, emailMessageId: `${marker}-booking`, classification: "BOOKING_CONFIRMED", status: "NEEDS_REVIEW", messageId: placeholder.id },
+    });
+    await db.processedEmailMessage.create({
+      data: { ...base, emailMessageId: `${marker}-inquiry`, classification: "INQUIRY", status: "NEEDS_REVIEW" },
+    });
+
+    expect(await retrySkippedBookings()).toBeGreaterThanOrEqual(1);
+
+    const booking = await db.processedEmailMessage.findUniqueOrThrow({ where: { emailMessageId: `${marker}-booking` } });
+    expect(booking.status).toBe("FAILED");
+    expect(booking.messageId).toBeNull();
+    expect(await db.message.findUnique({ where: { id: placeholder.id } })).toBeNull();
+    const inquiry = await db.processedEmailMessage.findUniqueOrThrow({ where: { emailMessageId: `${marker}-inquiry` } });
+    expect(inquiry.status).toBe("NEEDS_REVIEW");
   });
 });

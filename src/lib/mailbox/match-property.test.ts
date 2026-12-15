@@ -30,6 +30,15 @@ describe("matchPropertyByHint", () => {
     // Two similarly-named properties so a generic hint can't cleanly pick one.
     await db.property.create({ data: { ...base, slug: `${marker}-lake-house-1`, name: `${marker} Lake House One` } });
     await db.property.create({ data: { ...base, slug: `${marker}-lake-house-2`, name: `${marker} Lake House Two` } });
+    // Set to Inactive here but live on Airbnb - its bookings must still land.
+    await db.property.create({
+      data: { ...base, slug: `${marker}-milano`, name: `${marker} Milano by LKS | Elegant 3BHK Retreat`, status: "INACTIVE" },
+    });
+  });
+
+  it("matches a property that is Inactive here", async () => {
+    const result = await matchPropertyByHint(`${marker} Milano by LKS | Elegant 3BHK Retreat with Balcony`);
+    expect(result?.propertyName).toBe(`${marker} Milano by LKS | Elegant 3BHK Retreat`);
   });
 
   afterAll(async () => {
