@@ -19,11 +19,80 @@ function normalize(text: string): string[] {
     .filter((t) => t.length > 1);
 }
 
-function score(hintTokens: string[], candidateTokens: string[]): number {
-  if (hintTokens.length === 0 || candidateTokens.length === 0) return 0;
-  const candidateSet = new Set(candidateTokens);
-  const overlap = hintTokens.filter((t) => candidateSet.has(t)).length;
-  return overlap / candidateTokens.length;
+type Candidate = { propertyId: string; propertyName: string; locationArea: string };
+
+const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * Listings whose OTA title looks nothing like the property's name here, so no
+ * amount of fuzzy scoring can connect them. `listing` is what the email's
+ * title contains and `property` is what the property's name contains (both
+ * lower-case, letters and digits only).
+ */
+const LISTING_ALIASES = [
+  { listing: "sapphire", property: "bluehouse2bhk" }, // "Sapphire 2BHK" is LKS · Blue House 2BHK
+  { listing: "gathervilla2bhk", property: "gather3bhk" }, // "LKS · GATHER VILLA 2BHK" is Gather 3 BHK
+];
+
+export function resolveListingAlias(hint: string, properties: Candidate[]): Candidate | null {
+  const hintKey = squash(hint);
+  for (const alias of LISTING_ALIASES) {
+    if (!hintKey.includes(alias.listing)) continue;
+    const matches = properties.filter((p) => squash(p.propertyName).includes(alias.property));
+    if (matches.length === 1) return matches[0];
+  }
+  return null;
+}
+
+/**
+ * Words weigh by how few properties use them: "Sapphire" names one home, while
+ * "LKS" or "2BHK" appear on many and say little. Without this, a short title
+ * like "Sapphire 2BHK" could never cover enough of a long property name, and
+ * "LKS · Gather Villa 2BHK" tied with every other 2BHK.
+ */
+export function rankProperties(hint: string, properties: Candidate[]) {
+  const hintTokens = [...new Set(normalize(hint))];
+  const docs = properties.map((p) => ({
+    ...p,
+    nameTokens: new Set(normalize(p.propertyName)),
+    allTokens: new Set(normalize(`${p.propertyName} ${p.locationArea}`)),
+  }));
+
+  const docFreq = new Map<string, number>();
+  for (const d of docs) for (const t of d.allTokens) docFreq.set(t, (docFreq.get(t) ?? 0) + 1);
+  const n = docs.length;
+  const idf = (t: string) => Math.log(1 + n / (docFreq.get(t) ?? 1));
+  // A word in the title that no property uses is probably marketing copy
+  // ("Elegant", "Retreat"), so it counts against the title only a little.
+  const unknownWeight = Math.log(1 + n) / 2;
+  const hintWeight = (t: string) => (docFreq.has(t) ? idf(t) : unknownWeight);
+  const totalHintWeight = hintTokens.reduce((sum, t) => sum + hintWeight(t), 0);
+
+  return docs
+    .map((d) => {
+      const scoreAgainst = (tokens: Set<string>) => {
+        if (hintTokens.length === 0 || tokens.size === 0) return { covered: 0, hintCovered: 0, shared: 0 };
+        const shared = hintTokens.filter((t) => tokens.has(t));
+        const sharedWeight = shared.reduce((sum, t) => sum + idf(t), 0);
+        const tokenWeight = [...tokens].reduce((sum, t) => sum + idf(t), 0);
+        return {
+          covered: sharedWeight / tokenWeight,
+          hintCovered: totalHintWeight > 0 ? sharedWeight / totalHintWeight : 0,
+          shared: shared.length,
+        };
+      };
+      const byName = scoreAgainst(d.nameTokens);
+      const byNameAndArea = scoreAgainst(d.allTokens);
+      // A short title can still be unmistakable: when most of it is in this
+      // property's name and at least two words agree, that counts too.
+      const shortTitle = byName.shared >= 2 ? byName.hintCovered * 0.9 : 0;
+      return {
+        propertyId: d.propertyId,
+        propertyName: d.propertyName,
+        score: Math.max(byName.covered, byNameAndArea.covered * 0.9, shortTitle),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
 }
 
 export async function matchPropertyByHint(hint: string): Promise<{ propertyId: string; propertyName: string; confidence: number } | null> {
@@ -38,18 +107,12 @@ export async function matchPropertyByHint(hint: string): Promise<{ propertyId: s
   });
   if (properties.length === 0) return null;
 
-  const hintTokens = normalize(trimmed);
+  const candidates = properties.map((p) => ({ propertyId: p.id, propertyName: p.name, locationArea: p.locationArea }));
 
-  const scored = properties
-    .map((p) => ({
-      propertyId: p.id,
-      propertyName: p.name,
-      score: Math.max(
-        score(hintTokens, normalize(p.name)),
-        score(hintTokens, normalize(`${p.name} ${p.locationArea}`)) * 0.9,
-      ),
-    }))
-    .sort((a, b) => b.score - a.score);
+  const aliased = resolveListingAlias(trimmed, candidates);
+  if (aliased) return { propertyId: aliased.propertyId, propertyName: aliased.propertyName, confidence: 1 };
+
+  const scored = rankProperties(trimmed, candidates);
 
   const [best, runnerUp] = scored;
   if (!best || best.score < MIN_SCORE) return null;

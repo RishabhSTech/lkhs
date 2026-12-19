@@ -9,6 +9,7 @@ import { extractBookingInfo, type ExtractedBookingInfo } from "@/lib/mailbox/ext
 import { matchPropertyByHint } from "@/lib/mailbox/match-property";
 import { decrypt } from "@/lib/mailbox/crypto";
 import { postBookingFinancials } from "@/lib/booking/create-reservation";
+import { withheldTax } from "@/lib/booking/payout";
 
 /**
  * Booking money posted automatically (revenue, commission, fees) carries no
@@ -600,7 +601,12 @@ export async function upsertBookingFromEmail(args: {
                   // An emailed amount is the host payout - commission is
                   // already taken, so none is deducted again.
                   hasCustomFinancials: Boolean(extraction.amountTotal),
-                  ...(extraction.amountTotal ? { platformFee: new Prisma.Decimal(0) } : {}),
+                  ...(extraction.amountTotal
+                    ? {
+                        platformFee: new Prisma.Decimal(0),
+                        hostTax: new Prisma.Decimal(withheldTax(source, extraction.amountTotal)),
+                      }
+                    : {}),
                   rawData,
                 }
               : {}),
@@ -634,6 +640,8 @@ export async function upsertBookingFromEmail(args: {
             // without one the rate-card quote is guest-facing, so the usual
             // commission estimate applies.
             hasCustomFinancials: Boolean(extraction.amountTotal),
+            // Airbnb withholds 5% tax from the payout before paying the host.
+            hostTax: new Prisma.Decimal(extraction.amountTotal ? withheldTax(source, extraction.amountTotal) : 0),
             internalNotes,
             rawData,
             reservationGuests: {
