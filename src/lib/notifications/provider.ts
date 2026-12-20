@@ -45,6 +45,17 @@ class LoggingNotificationProvider implements NotificationProvider {
   }
 }
 
+const FROM_NAME = "Lime Kraft Stays";
+
+/** Gives a bare sender address a display name, so inboxes show "Lime Kraft
+ * Stays" instead of "no-reply". An address already written as
+ * `Name <addr>` is left alone. */
+export function formatFromAddress(address: string | undefined): string | undefined {
+  const trimmed = address?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.includes("<") ? trimmed : `"${FROM_NAME}" <${trimmed}>`;
+}
+
 /** Real email delivery via Resend's REST API. WhatsApp/SMS have no adapter
  * yet and stay on the logging provider below. */
 class ResendEmailProvider implements NotificationProvider {
@@ -63,7 +74,7 @@ class ResendEmailProvider implements NotificationProvider {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          from,
+          from: formatFromAddress(from),
           to: [message.to],
           ...(message.bcc ? { bcc: [message.bcc] } : {}),
           subject: message.subject ?? "Lime Kraft Home Stays",
@@ -119,7 +130,7 @@ class SmtpEmailProvider implements NotificationProvider {
   async send(message: OutboundMessage): Promise<SendResult> {
     try {
       const info = await this.getTransporter().sendMail({
-        from: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER,
+        from: formatFromAddress(process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER),
         to: message.to,
         bcc: message.bcc || undefined,
         subject: message.subject ?? "Lime Kraft Home Stays",

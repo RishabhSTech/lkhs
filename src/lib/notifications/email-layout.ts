@@ -69,7 +69,7 @@ export type EmailShellOptions = {
 export function renderEmailShell(opts: EmailShellOptions): string {
   const c = EMAIL_COLORS;
   const font = EMAIL_FONT;
-  const logoUrl = absoluteUrl("/lkhs-dark.svg");
+  const logoUrl = absoluteUrl("/lkhs-dark.png");
   const badgeColor = opts.badgeColor ?? c.blue;
   const badgeTextColor = opts.badgeTextColor ?? c.ivory;
 
@@ -92,8 +92,8 @@ export function renderEmailShell(opts: EmailShellOptions): string {
         <td align="center">
           <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid ${c.border};">
             <tr>
-              <td align="center" style="padding:28px 32px;border-bottom:1px solid ${c.border};">
-                <img src="${logoUrl}" alt="Lime Kraft Home Stay" height="32" style="height:32px;width:auto;display:block;border:0;" />
+              <td align="center" style="padding:20px 32px;border-bottom:1px solid ${c.border};">
+                <img src="${logoUrl}" alt="Lime Kraft Home Stay" width="180" height="60" style="width:180px;height:auto;display:block;border:0;outline:none;text-decoration:none;" />
               </td>
             </tr>
             <tr>
