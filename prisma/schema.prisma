@@ -894,7 +894,12 @@ model Transaction {
   type               TransactionType
   amount             Decimal           @db.Decimal(12, 2)
   currency           String            @default("INR")
+  // The month the books count this in. Every report keys off this.
   date               DateTime          @db.Date
+  // When the money actually left, set only if that differs from `date` - an
+  // expense paid today but counted against next month so it doesn't hit a
+  // quiet month's profit.
+  paidOn             DateTime?         @db.Date
   description        String?
   paymentMethod      PaymentMethod     @default(BANK_TRANSFER)
   status             TransactionStatus @default(PAID)

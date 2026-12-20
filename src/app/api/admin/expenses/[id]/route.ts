@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { isOwnStorageUrl } from "@/lib/storage/s3";
 import { db } from "@/lib/db";
-import { parseISODate } from "@/lib/dates";
+import { resolveExpenseDates } from "@/lib/finance/expense-dates";
 import { getCurrentAdminUser } from "@/lib/auth/current-user";
 import { getPropertyScope, inScope, outOfScope } from "@/lib/auth/guards";
 import { EXPENSE_SUBMIT_ROLES, FINANCE_ROLES } from "@/lib/auth/roles";
@@ -17,6 +17,8 @@ const patchSchema = z.object({
   categoryId: z.string().min(1).optional(),
   amount: z.number().positive("Amount must be greater than zero.").optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  // YYYY-MM (or null for "same month as paid"). Only applied together with `date`.
+  countMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(),
   description: z.string().max(300).optional(),
   paymentMethod: z.enum(["CASH", "UPI", "BANK_TRANSFER", "CARD", "OTHER"]).optional(),
   status: z.enum(["PENDING", "PAID", "OVERDUE", "APPROVED"]).optional(),
@@ -113,6 +115,8 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/adm
     if (!exists) return NextResponse.json({ error: "That property no longer exists." }, { status: 404 });
   }
 
+  const dates = data.date ? resolveExpenseDates(data.date, data.countMonth) : null;
+
   const updated = await db.transaction.update({
     where: { id },
     data: {
@@ -120,7 +124,8 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/adm
       propertyId: data.propertyId,
       categoryId: data.categoryId,
       amount: data.amount !== undefined ? new Prisma.Decimal(data.amount) : undefined,
-      date: data.date ? parseISODate(data.date) : undefined,
+      date: dates?.date,
+      paidOn: dates ? dates.paidOn : undefined,
       description: data.description,
       paymentMethod: data.paymentMethod,
       status: data.status,

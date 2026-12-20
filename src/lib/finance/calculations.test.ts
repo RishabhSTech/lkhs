@@ -69,6 +69,7 @@ function tx(
     createdById: null,
     paidBy: null,
     reimbursedAt: null,
+    paidOn: null,
     createdAt: new Date("2026-06-15"),
     updatedAt: new Date("2026-06-15"),
     category: categoryRow,

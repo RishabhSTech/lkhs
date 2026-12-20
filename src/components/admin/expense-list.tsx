@@ -211,7 +211,7 @@ export function ExpenseList({
                           {e.receiptUrl && <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Has receipt" />}
                         </span>
                         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                          {e.propertyName} · {formatDateLong(e.date)} · {PAYMENT_LABELS[e.paymentMethod] ?? e.paymentMethod}
+                          {e.propertyName} · {e.paidOn ? `Paid ${formatDateLong(e.paidOn)}, counts in ${new Date(`${e.date.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" })}` : formatDateLong(e.date)} · {PAYMENT_LABELS[e.paymentMethod] ?? e.paymentMethod}
                         </span>
                         {e.description && (
                           <span className="mt-0.5 block truncate text-xs text-muted-foreground/80">{e.description}</span>

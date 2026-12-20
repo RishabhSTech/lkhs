@@ -8,6 +8,7 @@ import { getCurrentAdminUser } from "@/lib/auth/current-user";
 import { getPropertyScope, inScope, outOfScope } from "@/lib/auth/guards";
 import { EXPENSE_SUBMIT_ROLES, FINANCE_ROLES } from "@/lib/auth/roles";
 import { formatINR } from "@/lib/format";
+import { resolveExpenseDates } from "@/lib/finance/expense-dates";
 import { PAYER_VALUES } from "@/lib/finance/payers";
 
 const schema = z.object({
@@ -15,6 +16,8 @@ const schema = z.object({
   categoryId: z.string().min(1),
   amount: z.number().positive("Amount must be greater than zero."),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  // YYYY-MM: count this in a different month than the day it was paid.
+  countMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(),
   frequency: z.enum(["ONE_TIME", "MONTHLY", "YEARLY"]).default("ONE_TIME"),
   description: z.string().max(300).optional(),
   paymentMethod: z.enum(["CASH", "UPI", "BANK_TRANSFER", "CARD", "OTHER"]).default("BANK_TRANSFER"),
@@ -78,13 +81,16 @@ export async function POST(request: Request) {
         ? "DEPOSIT_OUT"
         : "EXPENSE";
 
+  const { date: bookDate, paidOn } = resolveExpenseDates(data.date, data.countMonth);
+
   const transaction = await db.transaction.create({
     data: {
       propertyId: data.propertyId,
       categoryId: data.categoryId,
       type,
       amount: new Prisma.Decimal(data.amount),
-      date: parseISODate(data.date),
+      date: bookDate,
+      paidOn,
       description: data.description || `${category.name} - ${property.name}`,
       paymentMethod: data.paymentMethod,
       status: data.status,

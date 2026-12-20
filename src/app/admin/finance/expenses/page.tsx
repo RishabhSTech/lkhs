@@ -98,6 +98,7 @@ export default async function ExpensesPage({
             type: e.type,
             amount: Number(e.amount),
             date: toISODate(e.date),
+            paidOn: e.paidOn ? toISODate(e.paidOn) : null,
             paymentMethod: e.paymentMethod,
             status: e.status,
             description: e.description,

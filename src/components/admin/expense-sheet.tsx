@@ -30,7 +30,10 @@ export type ExpenseRecord = {
   propertyId: string;
   categoryId: string;
   amount: number;
-  date: string; // YYYY-MM-DD
+  /** YYYY-MM-DD the books count it on (the first of the month, if deferred). */
+  date: string;
+  /** YYYY-MM-DD it was actually paid, only when that's in a different month than `date`. */
+  paidOn: string | null;
   paymentMethod: string;
   status: string;
   description: string | null;
@@ -42,6 +45,20 @@ export type ExpenseRecord = {
   /** ISO timestamp the payer was paid back. */
   reimbursedAt: string | null;
 };
+
+function monthLabel(ym: string) {
+  return new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** The six months after the one the expense was paid in. */
+function countMonthOptions(paidISO: string): string[] {
+  const [y, m] = paidISO.slice(0, 7).split("-").map(Number);
+  if (!y || !m) return [];
+  return Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 1 + i + 1, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
 
 const GROUP_LABELS: Record<string, string> = {
   ONE_TIME_EXPENSE: "Day-to-day",
@@ -297,7 +314,10 @@ function ExpenseFields({
     expense?.propertyId ?? defaultPropertyId ?? (properties.length === 1 ? properties[0].id : ""),
   );
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? "");
-  const [date, setDate] = useState(expense?.date ?? todayISO());
+  // `date` here is the day it was paid; `countMonth` optionally books it in a
+  // later month (e.g. paid now, but belongs to a different month's profit).
+  const [date, setDate] = useState(expense?.paidOn ?? expense?.date ?? todayISO());
+  const [countMonth, setCountMonth] = useState(expense?.paidOn ? expense.date.slice(0, 7) : "");
   const [paymentMethod, setPaymentMethod] = useState(expense?.paymentMethod ?? "UPI");
   const [paidBy, setPaidBy] = useState<ExpensePayer | "">(expense?.paidBy ?? "");
   const [status, setStatus] = useState(expense?.status ?? "PAID");
@@ -380,6 +400,7 @@ function ExpenseFields({
           categoryId,
           amount: value,
           date,
+          countMonth: countMonth && countMonth !== date.slice(0, 7) ? countMonth : null,
           description,
           paymentMethod,
           paidBy: paidBy || null,
@@ -452,10 +473,28 @@ function ExpenseFields({
               ))}
             </NativeSelect>
           </Field>
-          <Field label="When?" required>
+          <Field label="When did you pay?" required>
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-11 text-base lg:h-10 lg:text-sm" />
           </Field>
         </div>
+
+        <Field
+          label="Count it in"
+          hint={
+            countMonth && countMonth !== date.slice(0, 7)
+              ? `Paid ${formatDateLong(date)}, but kept out of ${monthLabel(date.slice(0, 7))}'s profit - it shows up in ${monthLabel(countMonth)}.`
+              : "Pick a later month if you're paying now for a month that hasn't started."
+          }
+        >
+          <NativeSelect value={countMonth} onChange={(e) => setCountMonth(e.target.value)}>
+            <option value="">The month I paid ({monthLabel(date.slice(0, 7))})</option>
+            {countMonthOptions(date).map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
 
         <Field label="How was it paid?">
           <ChipGroup ariaLabel="Payment method" value={paymentMethod} onChange={setPaymentMethod} options={PAYMENT_OPTIONS} />
