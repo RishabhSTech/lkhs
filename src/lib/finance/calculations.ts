@@ -83,7 +83,10 @@ export type PLStatement = {
   otaFees: number;
   paymentFees: number;
   netRevenue: number;
+  /** Running costs plus setup/investment spend - both come out of earnings. */
   operatingExpenses: number;
+  /** The setup/investment part of `operatingExpenses`, shown so it can be called out. */
+  setupCosts: number;
   expensesByCategory: { name: string; amount: number }[];
   netOperatingIncome: number;
   /** Refundable deposits - held, not earned/spent. Shown separately. */
@@ -101,8 +104,11 @@ export function buildPL(txs: PLInput[]): PLStatement {
   const paymentFees = sum(txs.filter((t) => t.type === "PAYMENT_FEE"));
   const netRevenue = grossRevenue - otaFees - paymentFees;
 
-  const expenseTxs = byTypes(txs, EXPENSE_TYPES);
+  // Setup/investment spend is paid back out of earnings, so it counts as an
+  // expense in the period it's booked. Deposits stay out (they're refundable).
+  const expenseTxs = byTypes(txs, [...EXPENSE_TYPES, ...INVESTMENT_TYPES]);
   const operatingExpenses = sum(expenseTxs);
+  const setupCosts = sum(byTypes(txs, INVESTMENT_TYPES));
 
   const grouped = new Map<string, number>();
   for (const t of expenseTxs) {
@@ -124,6 +130,7 @@ export function buildPL(txs: PLInput[]): PLStatement {
     paymentFees,
     netRevenue,
     operatingExpenses,
+    setupCosts,
     expensesByCategory: [...grouped.entries()]
       .map(([name, amount]) => ({ name, amount }))
       .sort((a, b) => b.amount - a.amount),
@@ -158,8 +165,10 @@ export function buildCapitalPosition(txs: PLInput[]): CapitalPosition {
   );
   const totalFundsDeployed = investment + refundableDeposits;
 
-  const { netOperatingIncome } = buildPL(txs);
-  const cumulativeNetEarnings = netOperatingIncome;
+  // Earnings before setup spend: setup now reduces NOI, so add it back here or
+  // recovery would count the same money twice.
+  const { netOperatingIncome, setupCosts } = buildPL(txs);
+  const cumulativeNetEarnings = netOperatingIncome + setupCosts;
 
   const capitalRecoveredPercent =
     totalFundsDeployed > 0

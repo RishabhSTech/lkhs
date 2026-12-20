@@ -595,7 +595,7 @@ function ExpenseFields({
           </Notice>
         )}
         {category?.group === "INITIAL_INVESTMENT" && (
-          <Notice>Setup costs are recorded as investment and feed capital recovery, not the monthly P&amp;L.</Notice>
+          <Notice>Setup costs count as an expense in the month they&apos;re booked, so they&apos;re paid back out of earnings. They also feed capital recovery.</Notice>
         )}
       </fieldset>
 

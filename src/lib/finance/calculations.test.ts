@@ -125,26 +125,31 @@ describe("buildPL", () => {
     expect(pl.netRevenue).toBe(18_000 - 1_120 - 360);
   });
 
-  it("totals operating expenses from EXPENSE rows only", () => {
-    expect(pl.operatingExpenses).toBe(2_500);
+  it("totals operating expenses from EXPENSE and INVESTMENT rows", () => {
+    expect(pl.operatingExpenses).toBe(2_500 + 50_000);
+    expect(pl.setupCosts).toBe(50_000);
   });
 
-  it("groups expenses by category", () => {
-    expect(pl.expensesByCategory).toEqual([{ name: "Cleaning supplies", amount: 2_500 }]);
+  it("groups expenses by category, setup spend included", () => {
+    expect(pl.expensesByCategory).toEqual([
+      { name: "Furniture", amount: 50_000 },
+      { name: "Cleaning supplies", amount: 2_500 },
+    ]);
   });
 
-  it("computes net operating income as net revenue minus expenses", () => {
-    expect(pl.netOperatingIncome).toBe(18_000 - 1_120 - 360 - 2_500);
+  it("computes net operating income as net revenue minus expenses and setup", () => {
+    expect(pl.netOperatingIncome).toBe(18_000 - 1_120 - 360 - 2_500 - 50_000);
   });
 
   it("excludes refundable deposits from expenses and NOI, tracking them separately", () => {
     expect(pl.depositsHeld).toBe(5_000 - 3_000);
-    expect(pl.operatingExpenses).not.toBe(2_500 + 3_000);
+    expect(pl.operatingExpenses).not.toBe(2_500 + 50_000 + 3_000);
   });
 
-  it("ignores INVESTMENT rows entirely", () => {
+  it("only changes the P&L by the setup amount when INVESTMENT rows are present", () => {
     const withoutInvestment = buildPL(knownTxs.filter((t) => t.type !== "INVESTMENT"));
-    expect(withoutInvestment).toEqual(pl);
+    expect(withoutInvestment.setupCosts).toBe(0);
+    expect(withoutInvestment.netOperatingIncome - pl.netOperatingIncome).toBe(50_000);
   });
 });
 
