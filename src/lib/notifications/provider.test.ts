@@ -21,4 +21,9 @@ describe("email shell", () => {
     expect(html).toContain("/lkhs-dark.png");
     expect(html).not.toContain(".svg");
   });
+
+  it("never points the logo at localhost, which no inbox can load", () => {
+    const html = renderEmailShell({ badgeIcon: "!", headline: "Hi", bodyHtml: "" });
+    expect(html).not.toMatch(/src="https?:\/\/(localhost|127\.0\.0\.1)/);
+  });
 });

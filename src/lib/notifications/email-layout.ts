@@ -1,4 +1,16 @@
-import { absoluteUrl } from "@/lib/seo/site";
+import { SITE, absoluteUrl } from "@/lib/seo/site";
+
+/** The live site. Used for images when APP_URL points at a machine nobody
+ * else can reach (localhost in dev, or unset), since an inbox can't load them. */
+const PUBLIC_SITE_URL = "https://www.limekraftstays.com";
+
+/** Absolute URL for an image/asset embedded in an email. Unlike links, these
+ * must always be publicly reachable or the email shows a broken image. */
+export function emailAssetUrl(path: string): string {
+  const { hostname } = new URL(SITE.url);
+  const unreachable = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname.endsWith(".localhost");
+  return unreachable ? new URL(path, PUBLIC_SITE_URL).toString() : absoluteUrl(path);
+}
 
 /**
  * Shared shell for every HTML email - header logo, icon hero, a flexible
@@ -69,7 +81,7 @@ export type EmailShellOptions = {
 export function renderEmailShell(opts: EmailShellOptions): string {
   const c = EMAIL_COLORS;
   const font = EMAIL_FONT;
-  const logoUrl = absoluteUrl("/lkhs-dark.png");
+  const logoUrl = emailAssetUrl("/lkhs-dark.png");
   const badgeColor = opts.badgeColor ?? c.blue;
   const badgeTextColor = opts.badgeTextColor ?? c.ivory;
 
