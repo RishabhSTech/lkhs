@@ -10,6 +10,8 @@ import nodemailer, { type Transporter } from "nodemailer";
 export type OutboundMessage = {
   channel: MessageChannel;
   to: string;
+  /** Silent copy for EMAIL (e.g. the team on guest booking emails). Ignored by other channels. */
+  bcc?: string;
   subject?: string;
   body: string;
   /** Rich body for EMAIL; ignored by channels without an HTML rendering. */
@@ -18,7 +20,8 @@ export type OutboundMessage = {
 };
 
 export type SendResult = {
-  status: "SENT" | "FAILED";
+  /** LOGGED = no live transport for this channel; the message was only written to the server log. */
+  status: "SENT" | "FAILED" | "LOGGED";
   providerRef?: string;
   error?: string;
 };
@@ -38,7 +41,7 @@ class LoggingNotificationProvider implements NotificationProvider {
         message.subject ? ` · ${message.subject}` : ""
       }\n${message.body}`,
     );
-    return { status: "SENT", providerRef: `log_${Date.now().toString(36)}` };
+    return { status: "LOGGED", providerRef: `log_${Date.now().toString(36)}` };
   }
 }
 
@@ -62,6 +65,7 @@ class ResendEmailProvider implements NotificationProvider {
         body: JSON.stringify({
           from,
           to: [message.to],
+          ...(message.bcc ? { bcc: [message.bcc] } : {}),
           subject: message.subject ?? "Lime Kraft Home Stays",
           text: message.body,
           html: message.html,
@@ -117,6 +121,7 @@ class SmtpEmailProvider implements NotificationProvider {
       const info = await this.getTransporter().sendMail({
         from: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER,
         to: message.to,
+        bcc: message.bcc || undefined,
         subject: message.subject ?? "Lime Kraft Home Stays",
         text: message.body,
         html: message.html,

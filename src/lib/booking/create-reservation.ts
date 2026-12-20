@@ -1,9 +1,10 @@
 import { randomInt } from "node:crypto";
-import { Prisma, type BookingSource } from "@prisma/client";
+import { Prisma, type BookingSource, type MessageStatus } from "@prisma/client";
+import { formatDateLong, formatINR } from "@/lib/format";
 import { db } from "@/lib/db";
 import { eachNight, toUTCDate } from "@/lib/dates";
 import { quoteProperty } from "@/lib/pricing/quote";
-import { getNotificationProvider } from "@/lib/notifications/provider";
+import { getNotificationProvider, type SendResult } from "@/lib/notifications/provider";
 import { renderTemplate } from "@/lib/notifications/templates";
 import { alertTeam } from "@/lib/notifications/alert";
 import { enqueueChannelSync } from "@/lib/queue";
@@ -524,10 +525,9 @@ export async function confirmReservation(
   if (!notifyGuest) return;
 
   const primaryGuest = reservation.reservationGuests[0];
-  await notifyGuestBookingConfirmed({
+  const common = {
     reservationId: reservation.id,
     code: reservation.code,
-    total: Number(reservation.total),
     guest: {
       name: primaryGuest?.name ?? "Guest",
       email: primaryGuest?.email ?? null,
@@ -541,27 +541,20 @@ export async function confirmReservation(
     children: reservation.children,
     locationArea: reservation.property.locationArea,
     city: reservation.property.city,
-    propertyImageUrl: reservation.property.images[0]?.url,
-    paymentMethod: reservation.payments[0]?.method,
-  });
+  };
 
-  await notifyGuestDigitalCheckin({
-    reservationId: reservation.id,
-    code: reservation.code,
-    guest: {
-      name: primaryGuest?.name ?? "Guest",
-      email: primaryGuest?.email ?? null,
-      phone: primaryGuest?.phone ?? null,
-    },
-    propertyName: reservation.property.name,
-    checkIn: reservation.checkIn,
-    checkOut: reservation.checkOut,
-    nights: reservation.nights,
-    adults: reservation.adults,
-    children: reservation.children,
-    locationArea: reservation.property.locationArea,
-    city: reservation.property.city,
-  });
+  // The booking is already committed. A failure in one message (or the team
+  // alert) must not stop the next one, or bubble up as a 500 on a payment
+  // confirm that actually succeeded.
+  await safely("booking confirmed", () =>
+    notifyGuestBookingConfirmed({
+      ...common,
+      total: Number(reservation.total),
+      propertyImageUrl: reservation.property.images[0]?.url,
+      paymentMethod: reservation.payments[0]?.method,
+    }),
+  );
+  await safely("digital check-in", () => notifyGuestDigitalCheckin(common));
 }
 
 /** Releases a PENDING reservation's hold on inventory - used both when an
@@ -623,7 +616,7 @@ export async function cancelReservation(reservationId: string): Promise<boolean>
   await notifyChannelsOfAvailabilityChange(reservation.propertyId);
 
   const primaryGuest = reservation.reservationGuests[0];
-  await notifyGuestBookingCancelled({
+  await safely("booking cancelled", () => notifyGuestBookingCancelled({
     reservationId: reservation.id,
     code: reservation.code,
     guest: {
@@ -640,7 +633,7 @@ export async function cancelReservation(reservationId: string): Promise<boolean>
     locationArea: reservation.property.locationArea,
     city: reservation.property.city,
     wasConfirmed,
-  });
+  }));
 
   return true;
 }
@@ -687,6 +680,7 @@ async function notifyGuestBookingConfirmed(args: {
       body: rendered.body,
       html: args.guest.email ? rendered.html : undefined,
       templateKey: "BOOKING_CONFIRMED",
+      bcc: args.guest.email ? teamCopyAddress(args.guest.email) : undefined,
     });
 
     await db.message.create({
@@ -697,7 +691,7 @@ async function notifyGuestBookingConfirmed(args: {
         templateKey: "BOOKING_CONFIRMED",
         subject: rendered.subject,
         body: rendered.body,
-        status: result.status === "SENT" ? "SENT" : "FAILED",
+        status: messageStatus(result),
         sentAt: new Date(),
       },
     });
@@ -706,6 +700,8 @@ async function notifyGuestBookingConfirmed(args: {
   await alertTeam({
     type: "NEW_BOOKING",
     title: "New booking confirmed",
+    emailSubject: `Booking confirmed · ${args.code} · ${args.propertyName}`,
+    details: bookingDetails(args),
     body: `${args.guest.name} booked ${args.propertyName} · ${args.code}`,
     severity: "INFO",
     link: `/admin/reservations?code=${args.code}`,
@@ -757,6 +753,7 @@ async function notifyGuestDigitalCheckin(args: {
     body: rendered.body,
     html: rendered.html,
     templateKey: "DIGITAL_CHECKIN",
+    bcc: teamCopyAddress(args.guest.email),
   });
 
   await db.message.create({
@@ -767,7 +764,7 @@ async function notifyGuestDigitalCheckin(args: {
       templateKey: "DIGITAL_CHECKIN",
       subject: rendered.subject,
       body: rendered.body,
-      status: result.status === "SENT" ? "SENT" : "FAILED",
+      status: messageStatus(result),
       sentAt: new Date(),
     },
   });
@@ -814,6 +811,7 @@ async function notifyGuestBookingRequested(args: {
       body: rendered.body,
       html: args.guest.email ? rendered.html : undefined,
       templateKey: "BOOKING_REQUESTED",
+      bcc: args.guest.email ? teamCopyAddress(args.guest.email) : undefined,
     });
 
     await db.message.create({
@@ -824,7 +822,7 @@ async function notifyGuestBookingRequested(args: {
         templateKey: "BOOKING_REQUESTED",
         subject: rendered.subject,
         body: rendered.body,
-        status: result.status === "SENT" ? "SENT" : "FAILED",
+        status: messageStatus(result),
         sentAt: new Date(),
       },
     });
@@ -833,6 +831,8 @@ async function notifyGuestBookingRequested(args: {
   await alertTeam({
     type: "NEW_BOOKING",
     title: "New booking request",
+    emailSubject: `Booking request · ${args.code} · ${args.propertyName}`,
+    details: bookingDetails(args),
     body: `${args.guest.name} requested ${args.propertyName} · ${args.code} - reach out to arrange payment.`,
     severity: "INFO",
     link: `/admin/reservations?code=${args.code}`,
@@ -876,6 +876,7 @@ async function notifyGuestBookingCancelled(args: {
       body: rendered.body,
       html: args.guest.email ? rendered.html : undefined,
       templateKey: "BOOKING_CANCELLED",
+      bcc: args.guest.email ? teamCopyAddress(args.guest.email) : undefined,
     });
 
     await db.message.create({
@@ -886,7 +887,7 @@ async function notifyGuestBookingCancelled(args: {
         templateKey: "BOOKING_CANCELLED",
         subject: rendered.subject,
         body: rendered.body,
-        status: result.status === "SENT" ? "SENT" : "FAILED",
+        status: messageStatus(result),
         sentAt: new Date(),
       },
     });
@@ -895,10 +896,59 @@ async function notifyGuestBookingCancelled(args: {
   await alertTeam({
     type: "NEW_BOOKING",
     title: "Booking cancelled",
+    emailSubject: `Booking cancelled · ${args.code} · ${args.propertyName}`,
+    details: bookingDetails(args),
     body: `${args.code} for ${args.propertyName} was cancelled${
       args.wasConfirmed ? " (was confirmed - check whether a refund is owed)" : ""
     }.`,
     severity: "WARNING",
     link: `/admin/reservations?code=${args.code}`,
   });
+}
+
+/** Logged-only sends (no live transport) were never delivered, so they are
+ * recorded as QUEUED rather than claiming SENT. */
+function messageStatus(result: SendResult): MessageStatus {
+  if (result.status === "SENT") return "SENT";
+  return result.status === "LOGGED" ? "QUEUED" : "FAILED";
+}
+
+/** The team's silent copy of every guest booking email, so the owner sees
+ * exactly what the guest received. Skipped if the guest IS that address. */
+function teamCopyAddress(guestEmail: string): string | undefined {
+  const team = process.env.TEAM_ALERT_EMAIL?.trim();
+  return team && team.toLowerCase() !== guestEmail.toLowerCase() ? team : undefined;
+}
+
+/** Booking facts for the team alert email (the in-app notification stays short). */
+function bookingDetails(args: {
+  code: string;
+  propertyName: string;
+  guest: { name: string; email?: string | null; phone?: string | null };
+  checkIn: Date;
+  checkOut: Date;
+  nights: number;
+  adults: number;
+  children: number;
+  total?: number;
+}): string[] {
+  return [
+    "",
+    `Booking: ${args.code}`,
+    `Property: ${args.propertyName}`,
+    `Dates: ${formatDateLong(args.checkIn)} → ${formatDateLong(args.checkOut)} (${args.nights} ${args.nights === 1 ? "night" : "nights"})`,
+    `Guests: ${args.adults} ${args.adults === 1 ? "adult" : "adults"}${args.children ? `, ${args.children} ${args.children === 1 ? "child" : "children"}` : ""}`,
+    ...(args.total ? [`Total: ${formatINR(args.total)}`] : []),
+    `Guest: ${args.guest.name}`,
+    `Email: ${args.guest.email ?? "-"}`,
+    `Phone: ${args.guest.phone ?? "-"}`,
+  ];
+}
+
+async function safely(label: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+  } catch (error) {
+    console.error(`Failed to send ${label} notification`, error);
+  }
 }

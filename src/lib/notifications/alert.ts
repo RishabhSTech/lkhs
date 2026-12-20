@@ -2,6 +2,7 @@ import type { NotificationSeverity, NotificationType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getNotificationProvider } from "@/lib/notifications/provider";
 import { sendPushToTeam } from "@/lib/notifications/push";
+import { absoluteUrl } from "@/lib/seo/site";
 import { renderTeamAlertHtml } from "@/lib/notifications/templates";
 
 export type TeamAlert = {
@@ -10,6 +11,12 @@ export type TeamAlert = {
   body: string;
   severity?: NotificationSeverity;
   link?: string;
+  /** Email subject override. Defaults to "New inquiry: <title>", which only
+   * suits inquiries - booking alerts pass their own. */
+  emailSubject?: string;
+  /** Extra lines (dates, total, guest contact...) shown in the team email
+   * only. The in-app notification and push keep the short `body`. */
+  details?: string[];
 };
 
 /**
@@ -31,6 +38,7 @@ export async function alertTeam(alert: TeamAlert) {
   });
 
   const teamEmail = process.env.TEAM_ALERT_EMAIL;
+  const emailBody = [alert.body, ...(alert.details ?? [])].join("\n");
 
   await Promise.all([
     sendPushToTeam({ title: alert.title, body: alert.body, link: alert.link }),
@@ -38,11 +46,11 @@ export async function alertTeam(alert: TeamAlert) {
       ? getNotificationProvider().send({
           channel: "EMAIL",
           to: teamEmail,
-          subject: `New inquiry: ${alert.title}`,
-          body: `${alert.body}${alert.link ? `\n\nOpen: ${process.env.APP_URL ?? ""}${alert.link}` : ""}`,
+          subject: alert.emailSubject ?? `New inquiry: ${alert.title}`,
+          body: `${emailBody}${alert.link ? `\n\nOpen: ${absoluteUrl(alert.link)}` : ""}`,
           html: renderTeamAlertHtml({
             title: alert.title,
-            body: alert.body,
+            body: emailBody,
             severity: alert.severity ?? "INFO",
             link: alert.link,
           }),
