@@ -908,14 +908,14 @@ async function notifyGuestBookingCancelled(args: {
 
 /** Logged-only sends (no live transport) were never delivered, so they are
  * recorded as QUEUED rather than claiming SENT. */
-function messageStatus(result: SendResult): MessageStatus {
+export function messageStatus(result: SendResult): MessageStatus {
   if (result.status === "SENT") return "SENT";
   return result.status === "LOGGED" ? "QUEUED" : "FAILED";
 }
 
 /** The team's silent copy of every guest booking email, so the owner sees
  * exactly what the guest received. Skipped if the guest IS that address. */
-function teamCopyAddress(guestEmail: string): string | undefined {
+export function teamCopyAddress(guestEmail: string): string | undefined {
   const team = process.env.TEAM_ALERT_EMAIL?.trim();
   return team && team.toLowerCase() !== guestEmail.toLowerCase() ? team : undefined;
 }

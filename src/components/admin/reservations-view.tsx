@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/site/empty-state";
 import { ResponsiveSheet } from "@/components/admin/responsive-sheet";
+import { SendEmailDialog } from "@/components/admin/send-email-dialog";
 import { NativeSelect } from "@/components/admin/form-fields";
 import { DateRangeFilter } from "@/components/admin/date-range-filter";
 import { useNavigate } from "@/components/admin/navigation-progress";
@@ -547,6 +548,7 @@ function ReservationDetailSheet({
 
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [notes, setNotes] = useState(r?.internalNotes ?? "");
   const [notesFor, setNotesFor] = useState(r?.id);
   if (r && r.id !== notesFor) {
@@ -597,6 +599,12 @@ function ReservationDetailSheet({
             call("confirm", `/api/admin/reservations/${r.id}/confirm`, { method: "POST" }, undefined, () =>
               toast.success("Booking confirmed", { description: "Revenue posted and guest emailed." }),
             ),
+        },
+        {
+          key: "email",
+          label: "Send email",
+          icon: Mail,
+          run: () => setEmailOpen(true),
         },
         r.status !== "CANCELLED" && {
           key: "edit",
@@ -679,6 +687,7 @@ function ReservationDetailSheet({
       ].filter(Boolean) as Action[]);
 
   return (
+    <>
     <ResponsiveSheet
       open={Boolean(selected)}
       onOpenChange={(open) => !open && onClose()}
@@ -934,6 +943,14 @@ function ReservationDetailSheet({
         </TabsContent>
       </Tabs>
     </ResponsiveSheet>
+    <SendEmailDialog
+      open={emailOpen}
+      onOpenChange={setEmailOpen}
+      reservationId={r.id}
+      bookingEmail={r.guest.email}
+      status={r.status}
+    />
+    </>
   );
 }
 
