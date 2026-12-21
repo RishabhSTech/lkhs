@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { normalizeIdentifier, requestOtp } from "@/lib/auth/otp";
+import { isEmail, normalizeIdentifier, requestOtp, signInAllowedFor } from "@/lib/auth/otp";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const schema = z.object({ identifier: z.string().min(5) });
@@ -20,6 +20,17 @@ export async function POST(request: Request) {
   }
 
   const identifier = normalizeIdentifier(parsed.data.identifier);
+  if (!signInAllowedFor(identifier)) {
+    return NextResponse.json(
+      {
+        error: isEmail(identifier)
+          ? "We can't send sign-in emails right now. Please try again shortly or continue with Google."
+          : "Sign-in by mobile number isn't available yet. Use your email address or continue with Google.",
+      },
+      { status: 400 },
+    );
+  }
+
   const identifierLimited = await checkRateLimit(request, {
     bucket: "otp-identifier",
     limit: 5,
@@ -28,10 +39,17 @@ export async function POST(request: Request) {
   });
   if (identifierLimited) return identifierLimited;
 
-  const { devCode } = await requestOtp(identifier);
+  const { delivered, devCode } = await requestOtp(identifier);
 
-  // devCode is only non-null when the channel has no live delivery adapter
-  // yet (see requestOtp) - otherwise the guest actually receives the code
-  // and it has no business being in this response.
+  // devCode is only ever non-null outside production (see requestOtp). In
+  // production a code that failed to send is reported as a failure rather
+  // than handed back here.
+  if (!delivered && !devCode) {
+    return NextResponse.json(
+      { error: "We couldn't send your code. Please try again in a minute." },
+      { status: 502 },
+    );
+  }
+
   return NextResponse.json({ sent: true, devCode });
 }

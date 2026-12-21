@@ -117,7 +117,7 @@ export function SignInForm() {
           <form onSubmit={requestCode} className="space-y-4">
             <div>
               <Label className="mb-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Email or mobile
+                Email
               </Label>
               <Input
                 value={identifier}

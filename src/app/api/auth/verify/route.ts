@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { findOrCreateUser, normalizeIdentifier, verifyOtp } from "@/lib/auth/otp";
+import { findOrCreateUser, normalizeIdentifier, signInAllowedFor, verifyOtp } from "@/lib/auth/otp";
 import { createSession, redirectPathForRole } from "@/lib/auth/session";
 
 const schema = z.object({
@@ -22,6 +22,12 @@ export async function POST(request: Request) {
   }
 
   const identifier = normalizeIdentifier(parsed.data.identifier);
+  // Belt and braces: no code can be issued for these in production, but an
+  // old one left in the table must not still work either.
+  if (!signInAllowedFor(identifier)) {
+    return NextResponse.json({ error: REASONS.INVALID }, { status: 400 });
+  }
+
   const result = await verifyOtp(identifier, parsed.data.code);
   if (!result.ok) {
     return NextResponse.json({ error: REASONS[result.reason] }, { status: 400 });
