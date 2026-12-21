@@ -62,6 +62,9 @@ async function loadForWrite(id: string) {
 
 export async function PATCH(request: Request, { params }: RouteContext<"/api/admin/expenses/[id]">) {
   const { id } = await params;
+  if (!id) {
+    return NextResponse.json({ error: "Expense id is required." }, { status: 400 });
+  }
   const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
@@ -158,6 +161,9 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/adm
 
 export async function DELETE(_request: Request, { params }: RouteContext<"/api/admin/expenses/[id]">) {
   const { id } = await params;
+  if (!id) {
+    return NextResponse.json({ error: "Expense id is required." }, { status: 400 });
+  }
   const loaded = await loadForWrite(id);
   if ("error" in loaded) return loaded.error;
   const { user, expense } = loaded;
