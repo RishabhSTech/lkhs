@@ -32,6 +32,9 @@ async function load(id: string) {
 
 export async function PATCH(request: Request, { params }: RouteContext<"/api/admin/extra-income/[id]">) {
   const { id } = await params;
+  if (!id) {
+    return NextResponse.json({ error: "Entry id is required." }, { status: 400 });
+  }
   const parsed = extraIncomeSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
@@ -82,6 +85,9 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/adm
 
 export async function DELETE(_request: Request, { params }: RouteContext<"/api/admin/extra-income/[id]">) {
   const { id } = await params;
+  if (!id) {
+    return NextResponse.json({ error: "Entry id is required." }, { status: 400 });
+  }
   const loaded = await load(id);
   if ("error" in loaded) return loaded.error;
   const { user, entry } = loaded;
