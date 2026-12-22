@@ -13,14 +13,14 @@ import { OccupancyChart } from "@/components/charts/occupancy-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/site/empty-state";
+import { UpcomingList } from "@/components/admin/upcoming-list";
 import { Panel } from "@/components/admin/panel";
 import { getCurrentAdminUser } from "@/lib/auth/current-user";
 import {
   getChannelHealth, getOccupancySeries, getPortfolioKpis, getRevenueSeries,
   getTodayOperations, getUnreadNotifications, getUpcomingReservations,
 } from "@/lib/queries/admin-metrics";
-import { formatDateRange, formatINR, formatINRCompact, formatPercent } from "@/lib/format";
-import { SOURCE_LABELS, sourceBadgeClass } from "@/lib/admin/sources";
+import { formatINR, formatINRCompact, formatPercent } from "@/lib/format";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
 import { OFFICE_ROLES } from "@/lib/auth/roles";
 
@@ -164,34 +164,7 @@ export default async function AdminOverviewPage() {
               description="New reservations will appear here as they come in."
             />
           ) : (
-            <ul className="divide-y divide-border">
-              {upcoming.map((reservation) => (
-                <li key={reservation.id} className="py-3 first:pt-0 last:pb-0">
-                  <Link
-                    href={`/admin/reservations?id=${reservation.id}`}
-                    className="flex flex-wrap items-center justify-between gap-3 active:opacity-70"
-                  >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {reservation.guest.name}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {reservation.property.name} ·{" "}
-                      {formatDateRange(reservation.checkIn, reservation.checkOut)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Badge className={sourceBadgeClass(reservation.source)}>
-                      {SOURCE_LABELS[reservation.source]}
-                    </Badge>
-                    <span className="text-sm font-medium tabular-nums text-foreground">
-                      {formatINR(Number(reservation.total))}
-                    </span>
-                  </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <UpcomingList reservations={upcoming} />
           )}
         </Panel>
 
