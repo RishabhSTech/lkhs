@@ -35,6 +35,7 @@ export const QUEUE_NAMES = {
   recurringExpenses: "recurring-expenses",
   reservationExpiry: "reservation-expiry",
   mailboxPoll: "mailbox-poll",
+  whatsappDigest: "whatsapp-digest",
 } as const;
 
 export type ChannelSyncJob = {

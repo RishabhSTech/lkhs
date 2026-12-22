@@ -1,0 +1,73 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { flattenTemplateParam, parseWhatsAppWebhook, splitForWhatsApp, verifyWhatsAppSignature } from "./client";
+
+describe("verifyWhatsAppSignature", () => {
+  const body = JSON.stringify({ hello: "world" });
+  const sig = `sha256=${createHmac("sha256", "s3cret").update(body).digest("hex")}`;
+
+  it("accepts Meta's signature for the exact body", () => {
+    expect(verifyWhatsAppSignature(body, sig, "s3cret")).toBe(true);
+  });
+  it("refuses a changed body, a wrong secret or a missing header", () => {
+    expect(verifyWhatsAppSignature(`${body} `, sig, "s3cret")).toBe(false);
+    expect(verifyWhatsAppSignature(body, sig, "other")).toBe(false);
+    expect(verifyWhatsAppSignature(body, null, "s3cret")).toBe(false);
+    expect(verifyWhatsAppSignature(body, "md5=abc", "s3cret")).toBe(false);
+  });
+});
+
+describe("parseWhatsAppWebhook", () => {
+  it("reads text messages, button taps and delivery updates", () => {
+    const parsed = parseWhatsAppWebhook({
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                messages: [
+                  { id: "wamid.1", from: "919876543210", type: "text", timestamp: "1797900000", text: { body: " today? " } },
+                  { id: "wamid.2", from: "919876543210", type: "button", button: { text: "YES" } },
+                  { id: "wamid.3", from: "919876543210", type: "image" },
+                ],
+                statuses: [{ id: "wamid.out", status: "failed", errors: [{ code: 131047, title: "Re-engagement message" }] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(parsed.messages.map((m) => m.text)).toEqual(["today?", "YES", null]);
+    expect(parsed.messages[0].timestamp.toISOString()).toBe(new Date(1797900000 * 1000).toISOString());
+    expect(parsed.statuses).toEqual([{ waMessageId: "wamid.out", status: "failed", error: "131047 Re-engagement message" }]);
+  });
+  it("ignores bodies it doesn't recognise", () => {
+    expect(parseWhatsAppWebhook(null)).toEqual({ messages: [], statuses: [] });
+    expect(parseWhatsAppWebhook({ entry: [{ changes: [{ field: "account_update", value: {} }] }] })).toEqual({
+      messages: [],
+      statuses: [],
+    });
+  });
+});
+
+describe("flattenTemplateParam", () => {
+  it("puts lines on one line, as Meta requires for template variables", () => {
+    expect(flattenTemplateParam("*New booking*\nGather\n\n  Dates: 23 Dec\tok")).toBe("*New booking* · Gather · Dates: 23 Dec ok");
+  });
+  it("never sends more than four spaces in a row", () => {
+    expect(flattenTemplateParam("a        b")).toBe("a   b");
+  });
+  it("cuts long text", () => {
+    expect(flattenTemplateParam("x".repeat(2000), 100)).toHaveLength(100);
+  });
+});
+
+describe("splitForWhatsApp", () => {
+  it("keeps short text whole and splits long text on line breaks", () => {
+    expect(splitForWhatsApp("hi")).toEqual(["hi"]);
+    const parts = splitForWhatsApp(["a".repeat(6), "b".repeat(6), "c".repeat(6)].join("\n"), 13);
+    expect(parts).toEqual(["aaaaaa\nbbbbbb", "cccccc"]);
+    expect(splitForWhatsApp("z".repeat(25), 10)).toEqual(["z".repeat(10), "z".repeat(10), "z".repeat(5)]);
+  });
+});

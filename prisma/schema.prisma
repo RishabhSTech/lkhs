@@ -1204,3 +1204,46 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([createdAt])
 }
+
+// ──────────────────────────────────────────────────────────────────────────
+// WHATSAPP (team only)
+// ──────────────────────────────────────────────────────────────────────────
+
+// Every WhatsApp message to or from the team's number on the Lime Kraft
+// Stays WhatsApp Business account. Inbound rows also tell the sender whether
+// a team member's 24-hour window is open (plain text allowed) or closed
+// (only an approved template may go out). Guests are never messaged here.
+model WhatsAppMessage {
+  id          String           @id @default(cuid())
+  // Meta's message id (wamid...). Unique so a webhook Meta retries is only
+  // handled once, and so delivery updates can find their outbound row.
+  waMessageId String?          @unique
+  // Digits only, with country code, e.g. 919876543210.
+  phone       String
+  userId      String?
+  direction   MessageDirection
+  // TEXT or TEMPLATE for outbound; the WhatsApp message type for inbound.
+  kind        String
+  body        String
+  // RECEIVED for inbound; SENT, DELIVERED, READ, FAILED or LOGGED (no live
+  // credentials) for outbound.
+  status      String
+  error       String?
+  createdAt   DateTime         @default(now())
+
+  @@index([phone, createdAt])
+}
+
+// A change the team asked for on WhatsApp that waits for their YES, such as
+// a booking to add. One open action per phone; it expires after a while so
+// a stray "yes" later can't apply an old request.
+model WhatsAppPendingAction {
+  id        String   @id @default(cuid())
+  phone     String   @unique
+  userId    String
+  kind      String
+  payload   Json
+  summary   String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}

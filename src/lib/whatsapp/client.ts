@@ -1,0 +1,222 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+/**
+ * Thin client for Meta's WhatsApp Cloud API, used only for the Lime Kraft
+ * team (alerts, the daily plan and the team assistant). Nothing here sends
+ * to guests.
+ *
+ * With WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID unset, sends are
+ * written to the server log and reported as LOGGED - the same behaviour as
+ * the rest of the site's messaging before a provider is connected.
+ */
+
+export type WhatsAppConfig = {
+  token: string;
+  phoneNumberId: string;
+  graphVersion: string;
+};
+
+export function getWhatsAppConfig(): WhatsAppConfig | null {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  if (!token || !phoneNumberId) return null;
+  return {
+    token,
+    phoneNumberId,
+    graphVersion: process.env.WHATSAPP_GRAPH_VERSION?.trim() || "v23.0",
+  };
+}
+
+export const WHATSAPP_IS_LIVE = Boolean(
+  process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID,
+);
+
+export type WhatsAppSendResult = {
+  status: "SENT" | "FAILED" | "LOGGED";
+  waMessageId?: string;
+  error?: string;
+};
+
+/** WhatsApp's text limit is 4,096 characters; leave room for safety. */
+export const MAX_TEXT_LENGTH = 4000;
+
+/** Splits a long reply on line breaks so no single message passes the limit. */
+export function splitForWhatsApp(text: string, max = MAX_TEXT_LENGTH): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return [trimmed];
+  const parts: string[] = [];
+  let current = "";
+  for (const line of trimmed.split("\n")) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length <= max) {
+      current = candidate;
+      continue;
+    }
+    if (current) parts.push(current);
+    // A single line longer than the limit is cut hard.
+    let rest = line;
+    while (rest.length > max) {
+      parts.push(rest.slice(0, max));
+      rest = rest.slice(max);
+    }
+    current = rest;
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+/**
+ * Template variables may not contain line breaks or tabs, or more than four
+ * spaces in a row - Meta rejects the send. Lines are joined with " · ".
+ */
+export function flattenTemplateParam(text: string, max = 900): string {
+  const flat = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" · ")
+    .replace(/\t/g, " ")
+    .replace(/ {4,}/g, "   ");
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+async function post(body: Record<string, unknown>): Promise<WhatsAppSendResult> {
+  const config = getWhatsAppConfig();
+  if (!config) {
+    console.info(`[whatsapp:not-configured] would have sent: ${JSON.stringify(body).slice(0, 500)}`);
+    return { status: "LOGGED" };
+  }
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${config.graphVersion}/${config.phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...body }),
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    const data = (await res.json().catch(() => null)) as
+      | { messages?: { id: string }[]; error?: { message?: string; code?: number } }
+      | null;
+    if (!res.ok) {
+      const reason = data?.error
+        ? `${data.error.code ?? res.status}: ${data.error.message ?? "unknown error"}`
+        : `HTTP ${res.status}`;
+      return { status: "FAILED", error: reason };
+    }
+    return { status: "SENT", waMessageId: data?.messages?.[0]?.id };
+  } catch (error) {
+    return { status: "FAILED", error: error instanceof Error ? error.message : "WhatsApp request failed" };
+  }
+}
+
+/** Free-form text. Only delivered inside the 24 hours after the person last wrote. */
+export function sendWhatsAppText(to: string, body: string) {
+  return post({ to, type: "text", text: { preview_url: false, body } });
+}
+
+/** An approved template; the only kind of message allowed outside the 24-hour window. */
+export function sendWhatsAppTemplate(to: string, name: string, language: string, params: string[]) {
+  return post({
+    to,
+    type: "template",
+    template: {
+      name,
+      language: { code: language },
+      components: params.length
+        ? [{ type: "body", parameters: params.map((text) => ({ type: "text", text })) }]
+        : [],
+    },
+  });
+}
+
+/** Checks Meta's X-Hub-Signature-256 header (HMAC-SHA256 of the raw body with the app secret). */
+export function verifyWhatsAppSignature(rawBody: string, header: string | null, appSecret: string): boolean {
+  if (!header?.startsWith("sha256=") || !appSecret) return false;
+  const expected = createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
+  const provided = header.slice("sha256=".length);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export type InboundWhatsAppMessage = {
+  waMessageId: string;
+  from: string;
+  type: string;
+  /** The words of a text message or the label of a tapped button; null for media. */
+  text: string | null;
+  timestamp: Date;
+};
+
+export type WhatsAppStatusUpdate = {
+  waMessageId: string;
+  status: string;
+  error?: string;
+};
+
+type WebhookValue = {
+  messages?: {
+    id?: string;
+    from?: string;
+    type?: string;
+    timestamp?: string;
+    text?: { body?: string };
+    button?: { text?: string };
+    interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  }[];
+  statuses?: {
+    id?: string;
+    status?: string;
+    errors?: { code?: number; title?: string; message?: string }[];
+  }[];
+};
+
+/** Pulls messages and delivery updates out of a Cloud API webhook body. Unknown shapes are skipped. */
+export function parseWhatsAppWebhook(payload: unknown): {
+  messages: InboundWhatsAppMessage[];
+  statuses: WhatsAppStatusUpdate[];
+} {
+  const messages: InboundWhatsAppMessage[] = [];
+  const statuses: WhatsAppStatusUpdate[] = [];
+  const entries = (payload as { entry?: { changes?: { field?: string; value?: WebhookValue }[] }[] } | null)?.entry;
+  if (!Array.isArray(entries)) return { messages, statuses };
+
+  for (const entry of entries) {
+    for (const change of entry.changes ?? []) {
+      if (change.field && change.field !== "messages") continue;
+      const value = change.value ?? {};
+      for (const m of value.messages ?? []) {
+        if (!m.id || !m.from) continue;
+        const text =
+          m.text?.body ??
+          m.button?.text ??
+          m.interactive?.button_reply?.title ??
+          m.interactive?.list_reply?.title ??
+          null;
+        const seconds = Number(m.timestamp);
+        messages.push({
+          waMessageId: m.id,
+          from: m.from,
+          type: m.type ?? "unknown",
+          text: text?.trim() ? text.trim() : null,
+          timestamp: Number.isFinite(seconds) ? new Date(seconds * 1000) : new Date(),
+        });
+      }
+      for (const s of value.statuses ?? []) {
+        if (!s.id || !s.status) continue;
+        const err = s.errors?.[0];
+        statuses.push({
+          waMessageId: s.id,
+          status: s.status,
+          error: err ? `${err.code ?? ""} ${err.title ?? err.message ?? ""}`.trim() : undefined,
+        });
+      }
+    }
+  }
+  return { messages, statuses };
+}

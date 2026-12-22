@@ -3,12 +3,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { guardApi, inScope, outOfScope } from "@/lib/auth/guards";
 import { BOOKING_WRITE_ROLES } from "@/lib/auth/roles";
-import {
-  createReservation,
-  confirmReservation,
-  GuestConflictError,
-  InventoryConflictError,
-} from "@/lib/booking/create-reservation";
+import { GuestConflictError, InventoryConflictError } from "@/lib/booking/create-reservation";
+import { addManualBooking } from "@/lib/booking/manual-booking";
 
 const schema = z.object({
   propertyId: z.string().min(1),
@@ -63,52 +59,32 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await createReservation({
-      propertyId: data.propertyId,
-      unitId: data.unitId,
-      checkIn,
-      checkOut,
-      adults: data.adults,
-      children: data.children,
-      guest: {
-        name: data.name,
-        email: data.email || null,
-        phone: data.phone || null,
-      },
-      source: data.source,
-      userId: null,
-      financials: {
+    const result = await addManualBooking(
+      {
+        propertyId: data.propertyId,
+        unitId: data.unitId,
+        checkIn,
+        checkOut,
+        adults: data.adults,
+        children: data.children,
+        guest: {
+          name: data.name,
+          email: data.email || null,
+          phone: data.phone || null,
+        },
+        source: data.source,
+        status: data.status,
         grossRevenue: data.grossRevenue,
         platformFee: data.platformFee,
         hostTax: data.hostTax,
         otherCharges: data.otherCharges,
+        internalNotes: data.internalNotes,
+        notifyGuest: data.notifyGuest,
       },
-    });
+      { userId: user.id, userName: user.name },
+    );
 
-    if (data.internalNotes?.trim()) {
-      await db.reservation.update({
-        where: { id: result.reservation.id },
-        data: { internalNotes: data.internalNotes.trim() },
-      });
-    }
-
-    if (data.status === "CONFIRMED") {
-      await confirmReservation(result.reservation.id, { notifyGuest: data.notifyGuest });
-    }
-
-    await db.auditLog.create({
-      data: {
-        userId: user.id,
-        userName: user.name,
-        action: data.status === "CONFIRMED" ? "RESERVATION_CONFIRMED" : "RESERVATION_CREATED",
-        entityType: "Reservation",
-        entityId: result.reservation.id,
-        reservationId: result.reservation.id,
-        summary: `${result.reservation.code} added manually for ${data.name}`,
-      },
-    });
-
-    return NextResponse.json({ id: result.reservation.id, code: result.reservation.code });
+    return NextResponse.json({ id: result.id, code: result.code });
   } catch (error) {
     if (error instanceof InventoryConflictError) {
       return NextResponse.json({ error: "Those dates are already booked for this unit." }, { status: 409 });
