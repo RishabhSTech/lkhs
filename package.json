@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "worker": "tsx scripts/worker.ts",
+    "worker": "tsx --conditions=react-server scripts/worker.ts",
     "seed:reference": "tsx prisma/seed-reference-data.ts",
     "env:sync": "bash scripts/sync-env.sh"
   },
