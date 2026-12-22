@@ -41,7 +41,7 @@ export async function alertTeam(alert: TeamAlert) {
   const emailBody = [alert.body, ...(alert.details ?? [])].join("\n");
 
   await Promise.all([
-    sendPushToTeam({ title: alert.title, body: alert.body, link: alert.link }),
+    sendPushToTeam({ title: alert.title, body: alert.body, link: alert.link, tag: notification.id }),
     teamEmail
       ? getNotificationProvider().send({
           channel: "EMAIL",

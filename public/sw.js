@@ -20,12 +20,13 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/favicon.ico",
-      badge: "/favicon.ico",
+      icon: "/favico.png",
+      badge: "/favico.png",
       data: { link: payload.link || "/admin/messages" },
       requireInteraction: true,
-      tag: "lime-kraft-inquiry",
-      renotify: true,
+      // One tag per alert: a shared tag makes each new alert replace the
+      // last one, so only the newest booking or message stayed on the phone.
+      tag: payload.tag || `lime-kraft-${Date.now()}`,
     }),
   );
 });
