@@ -22,6 +22,7 @@ const schema = z.object({
   platformFee: z.number().nonnegative().default(0),
   hostTax: z.number().nonnegative().default(0),
   otherCharges: z.number().nonnegative().default(0),
+  advancePaid: z.number().nonnegative().default(0),
   internalNotes: z.string().max(2000).optional(),
   notifyGuest: z.boolean().default(true),
 });
@@ -48,6 +49,9 @@ export async function POST(request: Request) {
   }
   if (data.grossRevenue < data.platformFee + data.hostTax + data.otherCharges) {
     return NextResponse.json({ error: "Deductions cannot be greater than the booking amount." }, { status: 400 });
+  }
+  if (data.advancePaid > data.grossRevenue) {
+    return NextResponse.json({ error: "The advance can't be more than the booking amount." }, { status: 400 });
   }
 
   const unit = await db.unit.findFirst({
@@ -78,6 +82,7 @@ export async function POST(request: Request) {
         platformFee: data.platformFee,
         hostTax: data.hostTax,
         otherCharges: data.otherCharges,
+        advancePaid: data.advancePaid,
         internalNotes: data.internalNotes,
         notifyGuest: data.notifyGuest,
       },

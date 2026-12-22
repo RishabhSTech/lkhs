@@ -16,6 +16,8 @@ export type ManualBookingInput = {
   platformFee: number;
   hostTax: number;
   otherCharges: number;
+  /** Money already taken from the guest, e.g. an advance. */
+  advancePaid?: number;
   internalNotes?: string;
   notifyGuest: boolean;
 };
@@ -48,10 +50,12 @@ export async function addManualBooking(
     },
   });
 
-  if (input.internalNotes?.trim()) {
+  const notes = input.internalNotes?.trim();
+  const advance = input.advancePaid && input.advancePaid > 0 ? input.advancePaid : 0;
+  if (notes || advance) {
     await db.reservation.update({
       where: { id: result.reservation.id },
-      data: { internalNotes: input.internalNotes.trim() },
+      data: { ...(notes ? { internalNotes: notes } : {}), ...(advance ? { advancePaid: advance } : {}) },
     });
   }
 

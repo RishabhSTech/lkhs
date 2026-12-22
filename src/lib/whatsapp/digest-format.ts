@@ -1,4 +1,7 @@
 import { parseISODate } from "@/lib/dates";
+import { formatINR } from "@/lib/format";
+import type { StayBalance } from "@/lib/booking/balance";
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 
 /** "The Gather Villa | 3BHK | w Private Terrace" -> "The Gather Villa", "LKS · Wow Villa 4BHK | ..." -> "Wow Villa 4BHK". */
 export function shortHomeName(name: string): string {
@@ -9,42 +12,76 @@ export function shortHomeName(name: string): string {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function dayLabel(iso: string, withWeekday = false) {
+export function dayLabel(iso: string, withWeekday = false) {
   const d = parseISODate(iso);
   const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
   return withWeekday ? `${DAYS[d.getUTCDay()]} ${base}` : base;
 }
 
-export type DigestStay = { home: string; guest: string; code: string; source: string; nights: number; idsMissing?: number };
-
-export type DigestData = {
-  today: string;
-  checkIns: DigestStay[];
-  checkOuts: DigestStay[];
-  /** Home name -> booked nights (YYYY-MM-DD) in the next 7 days. */
-  bookedNights: { home: string; nights: string[] }[];
+export type DigestStay = {
+  home: string;
+  guest: string;
+  code: string;
+  source: string;
+  nights: number;
+  guests: number;
+  idsMissing?: number;
+  balance?: StayBalance;
 };
 
-export function formatDailyDigest(data: DigestData): string {
-  const lines = [`*Lime Kraft plan for ${dayLabel(data.today, true)}*`, ""];
+export type DigestData = {
+  /** The day the plan is for (tomorrow, when sent at 9 PM). */
+  day: string;
+  checkIns: DigestStay[];
+  checkOuts: DigestStay[];
+};
 
-  lines.push(data.checkIns.length ? "Check-ins today (from 2 PM):" : "No check-ins today.");
+/** One line on money for an arriving guest: what we hold and what to take. */
+export function moneyLine(b: StayBalance | undefined): string {
+  if (!b) return "";
+  if (b.paidOnline) return `Paid through ${b.via}, nothing to collect.`;
+  const parts = [
+    `Total ${formatINR(b.total)}`,
+    `advance ${formatINR(b.advance)}`,
+    b.toCollect > 0 ? `*collect ${formatINR(b.toCollect)}*` : "fully paid",
+  ];
+  return `${parts.join(" · ")}${b.checkOta ? ` (check ${b.checkOta} in case it was paid online)` : ""}`;
+}
+
+export function formatDailyDigest(data: DigestData): string {
+  const lines = [`*Lime Kraft Stays plan for ${dayLabel(data.day, true)}*`, ""];
+
+  lines.push(data.checkIns.length ? `*Check-ins (${data.checkIns.length})*, from 2 PM:` : "No check-ins.");
   for (const s of data.checkIns) {
     lines.push(
-      `- ${s.home}: ${s.guest} (${s.code}, ${s.source}), ${s.nights} ${s.nights === 1 ? "night" : "nights"}${
-        s.idsMissing ? `, ID missing for ${s.idsMissing}` : ""
-      }`,
+      `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
+        s.nights === 1 ? "night" : "nights"
+      } (${s.code}, ${s.source})${s.idsMissing ? `, ID missing for ${s.idsMissing}` : ""}`,
     );
+    const money = moneyLine(s.balance);
+    if (money) lines.push(`  ${money}`);
   }
+
+  const toCollect = data.checkIns.reduce((sum, s) => sum + (s.balance && !s.balance.paidOnline ? s.balance.toCollect : 0), 0);
+  if (toCollect > 0) lines.push(`To collect in all: *${formatINR(toCollect)}*`);
+
   lines.push("");
-  lines.push(data.checkOuts.length ? "Check-outs today:" : "No check-outs today.");
+  lines.push(data.checkOuts.length ? `*Check-outs (${data.checkOuts.length})*, by 11 AM:` : "No check-outs.");
   for (const s of data.checkOuts) lines.push(`- ${s.home}: ${s.guest} (${s.code})`);
 
-  lines.push("", "Booked nights, next 7 days:");
-  for (const h of data.bookedNights) {
-    lines.push(`- ${h.home}: ${h.nights.length ? h.nights.map((n) => dayLabel(n)).join(", ") : "all free"}`);
-  }
-  lines.push("", "Reply here to ask about any booking or to add one.");
+  lines.push("", "Reply here to ask about a booking, add one, or record a payment.");
   return lines.join("\n");
 }
 
+/**
+ * WHATSAPP_DIGEST_PHONES lists who gets the evening plan (comma-separated
+ * numbers). Each must be a team member, since only the team can talk to the
+ * assistant. Unset means the whole team.
+ */
+export function digestPhones(raw = process.env.WHATSAPP_DIGEST_PHONES): string[] | null {
+  const phones = (raw ?? "")
+    .split(/[,;]+/)
+    .map((p) => normalizeWhatsAppPhone(p))
+    .filter((p): p is string => Boolean(p));
+  return phones.length ? [...new Set(phones)] : null;
+}

@@ -195,6 +195,7 @@ export default async function ReservationsPage({
               platformFee: Number(selected.platformFee),
               hostTax: Number(selected.hostTax),
               otherCharges: Number(selected.otherCharges),
+              advancePaid: Number(selected.advancePaid),
               netPayout: finalPayout(selected),
               total: Number(selected.total),
               internalNotes: selected.internalNotes,

@@ -33,6 +33,7 @@ export type BookingRecord = {
   platformFee: number;
   hostTax: number;
   otherCharges: number;
+  advancePaid: number;
 };
 
 const SOURCE_OPTIONS = [
@@ -144,6 +145,7 @@ function BookingFields({
   const [showDeductions, setShowDeductions] = useState(
     Boolean(booking && (booking.platformFee || booking.hostTax || booking.otherCharges)),
   );
+  const [advance, setAdvance] = useState(booking?.advancePaid ? String(booking.advancePaid) : "");
   const [notes, setNotes] = useState("");
   const [notifyTouched, setNotifyTouched] = useState(false);
   const [notifyGuestManual, setNotifyGuestManual] = useState(true);
@@ -182,6 +184,8 @@ function BookingFields({
     if (name.trim().length < 2) return setError("Enter the guest's name.");
     if (!(gross >= 0) || amount.trim() === "") return setError("Enter the booking amount (0 is fine for a block).");
     if (deductions > gross) return setError("Fees and taxes can't be more than the booking amount.");
+    const advancePaid = parseAmount(advance) || 0;
+    if (advancePaid > gross) return setError("The advance can't be more than the booking amount.");
 
     onSaving(true);
     try {
@@ -203,6 +207,7 @@ function BookingFields({
           platformFee: parseAmount(platformFee) || 0,
           hostTax: parseAmount(hostTax) || 0,
           otherCharges: parseAmount(otherCharges) || 0,
+          advancePaid,
           ...(booking
             ? {}
             : { status, internalNotes: notes, notifyGuest: canNotify && notifyGuest }),
@@ -356,6 +361,17 @@ function BookingFields({
             <ChevronDown className="size-4" />
             Booking site took a fee?
           </button>
+        )}
+        {(source === "DIRECT" || source === "OTHER" || source === "BOOKING_COM") && (
+          <Field label="Advance received (₹)" hint="Money already taken from the guest. Leave empty if none.">
+            <Input
+              inputMode="decimal"
+              value={advance}
+              onChange={(e) => setAdvance(e.target.value.replace(/[^\d.,]/g, ""))}
+              placeholder="0"
+              className={fieldControlClass}
+            />
+          </Field>
         )}
       </FormSection>
 

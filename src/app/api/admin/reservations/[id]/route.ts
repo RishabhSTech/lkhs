@@ -24,6 +24,7 @@ const schema = z.object({
   platformFee: z.number().nonnegative(),
   hostTax: z.number().nonnegative(),
   otherCharges: z.number().nonnegative(),
+  advancePaid: z.number().nonnegative().optional(),
 });
 
 export async function PATCH(
@@ -38,6 +39,9 @@ export async function PATCH(
   const data = parsed.data;
   if (data.grossRevenue < data.platformFee + data.hostTax + data.otherCharges) {
     return NextResponse.json({ error: "Deductions cannot be greater than the booking amount." }, { status: 400 });
+  }
+  if (data.advancePaid !== undefined && data.advancePaid > data.grossRevenue) {
+    return NextResponse.json({ error: "The advance can't be more than the booking amount." }, { status: 400 });
   }
 
   const auth = await guardApi(BOOKING_WRITE_ROLES, "You don't have permission to edit bookings.");
@@ -66,6 +70,9 @@ export async function PATCH(
         otherCharges: data.otherCharges,
       },
     });
+    if (data.advancePaid !== undefined) {
+      await db.reservation.update({ where: { id: reservation.id }, data: { advancePaid: data.advancePaid } });
+    }
     await db.auditLog.create({
       data: {
         userId: user.id,

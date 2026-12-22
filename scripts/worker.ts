@@ -89,10 +89,10 @@ mailboxPollQueue
     console.error("[worker] failed to schedule mailbox poll:", err);
   });
 
-/** The team's 8 AM plan on WhatsApp. Sends nothing until WhatsApp is connected. */
+/** The team's 9 PM plan for the next day on WhatsApp. Sends nothing until WhatsApp is connected. */
 const whatsappDigestQueue = new Queue(QUEUE_NAMES.whatsappDigest, { connection });
 whatsappDigestQueue
-  .upsertJobScheduler("daily-plan", { pattern: "0 8 * * *", tz: "Asia/Kolkata" }, { name: "digest" })
+  .upsertJobScheduler("daily-plan", { pattern: "0 21 * * *", tz: "Asia/Kolkata" }, { name: "digest" })
   .catch((err) => {
     console.error("[worker] failed to schedule the WhatsApp daily plan:", err);
   });

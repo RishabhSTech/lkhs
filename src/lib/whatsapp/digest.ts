@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
 import { addDays, parseISODate, toISODate } from "@/lib/dates";
+import { stayBalance } from "@/lib/booking/balance";
 import { operatingProperty } from "@/lib/property/back-office";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
-import { sendToWhatsAppTeam } from "@/lib/whatsapp/team";
-import { formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
+import { getWhatsAppTeam, sendToTeamMember, sendToWhatsAppTeam } from "@/lib/whatsapp/team";
+import { digestPhones, formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
 
 const SOURCE_LABELS: Record<string, string> = {
   DIRECT: "Direct",
@@ -13,52 +14,62 @@ const SOURCE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
-export async function buildDailyDigest(todayIso = indiaToday()): Promise<DigestData> {
-  const today = parseISODate(todayIso);
-  const weekEnd = addDays(today, 7);
+export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
+  const day = parseISODate(dayIso);
   const live = { in: ["PENDING", "CONFIRMED", "COMPLETED"] as ("PENDING" | "CONFIRMED" | "COMPLETED")[] };
   const select = {
     code: true,
     nights: true,
     source: true,
+    adults: true,
+    children: true,
+    total: true,
+    advancePaid: true,
     guest: { select: { name: true } },
     property: { select: { name: true } },
     reservationGuests: { select: { idNumber: true } },
   } as const;
 
-  const [arriving, leaving, homes, nights] = await Promise.all([
-    db.reservation.findMany({ where: { checkIn: today, status: live }, select, orderBy: { code: "asc" } }),
-    db.reservation.findMany({ where: { checkOut: today, status: live }, select, orderBy: { code: "asc" } }),
-    db.property.findMany({ where: { ...operatingProperty, status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    db.inventoryNight.findMany({
-      where: { date: { gte: today, lt: weekEnd }, reservationId: { not: null } },
-      select: { date: true, unit: { select: { propertyId: true } } },
-      orderBy: { date: "asc" },
-    }),
+  const inOperation = { property: operatingProperty };
+  const [arriving, leaving] = await Promise.all([
+    db.reservation.findMany({ where: { checkIn: day, status: live, ...inOperation }, select, orderBy: { code: "asc" } }),
+    db.reservation.findMany({ where: { checkOut: day, status: live, ...inOperation }, select, orderBy: { code: "asc" } }),
   ]);
 
-  const toStay = (r: (typeof arriving)[number]): DigestStay => ({
+  const toStay = (r: (typeof arriving)[number], withMoney: boolean): DigestStay => ({
     home: shortHomeName(r.property.name),
     guest: r.guest.name,
     code: r.code,
     source: SOURCE_LABELS[r.source] ?? r.source,
     nights: r.nights,
+    guests: r.adults + r.children,
     idsMissing: r.reservationGuests.filter((g) => !g.idNumber).length,
+    balance: withMoney ? stayBalance(r) : undefined,
   });
 
   return {
-    today: todayIso,
-    checkIns: arriving.map(toStay),
-    checkOuts: leaving.map(toStay),
-    bookedNights: homes.map((h) => ({
-      home: shortHomeName(h.name),
-      nights: [...new Set(nights.filter((n) => n.unit.propertyId === h.id).map((n) => toISODate(n.date)))],
-    })),
+    day: dayIso,
+    checkIns: arriving.map((r) => toStay(r, true)),
+    checkOuts: leaving.map((r) => toStay(r, false)),
   };
 }
 
-/** The 8 AM message to the team. Run by the worker; see scripts/worker.ts. */
+/** The 9 PM message: tomorrow's check-ins (with money to collect) and check-outs. Run by the worker. */
 export async function sendDailyDigest() {
-  const data = await buildDailyDigest();
-  await sendToWhatsAppTeam(formatDailyDigest(data));
+  const tomorrow = toISODate(addDays(parseISODate(indiaToday()), 1));
+  const text = formatDailyDigest(await buildDailyDigest(tomorrow));
+  const phones = digestPhones();
+  if (!phones) {
+    await sendToWhatsAppTeam(text);
+    return;
+  }
+  const team = await getWhatsAppTeam();
+  for (const phone of phones) {
+    const member = team.find((m) => m.phone === phone);
+    if (!member) {
+      console.warn(`[whatsapp] digest: ${phone.slice(0, 4)}… is not a team member with this phone, skipped`);
+      continue;
+    }
+    await sendToTeamMember(member, text).catch((error) => console.error("[whatsapp] digest send failed", error));
+  }
 }

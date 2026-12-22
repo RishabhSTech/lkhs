@@ -7,14 +7,25 @@ import { addManualBooking } from "@/lib/booking/manual-booking";
 import { parseISODate } from "@/lib/dates";
 import { alertTeam } from "@/lib/notifications/alert";
 import { indiaToday, isConfirmation, isRejection, toConversation } from "@/lib/whatsapp/assistant-helpers";
-import { describePendingBooking, runTeamTool, TEAM_TOOLS, type PendingBookingPayload } from "@/lib/whatsapp/tools";
+import { formatINR } from "@/lib/format";
+import {
+  describePendingBooking,
+  MESSAGE_KIND_LABELS,
+  runTeamTool,
+  TEAM_TOOLS,
+  type PendingActionKind,
+  type PendingBookingPayload,
+  type PendingGuestMessagePayload,
+  type PendingPaymentPayload,
+} from "@/lib/whatsapp/tools";
 import type { WhatsAppTeamMember } from "@/lib/whatsapp/team";
 
 /**
  * The team's WhatsApp assistant. It answers questions about bookings, homes
- * and money from the site's database, and prepares bookings the team got
- * elsewhere for adding to the site. Adding one always waits for the team
- * member's own YES, which is handled here in code - never by the model.
+ * and money from the site's database, hands out each home's saved guest
+ * messages, and prepares changes (a new booking, a payment received, a
+ * guest message to save). Every change waits for the team member's own
+ * YES, which is handled here in code - never by the model.
  */
 
 // Claude Opus 5.6 by default. It needs 30-day data retention on the
@@ -31,8 +42,12 @@ Today is ${indiaToday()} in India. Read dates without a year as the nearest upco
 
 How to work:
 - Answer from the tools, never from memory or guesses. If a tool returns nothing, say so plainly.
-- To add a booking the team got (by phone, walk-in, or an OTA booking that isn't on the site yet), collect home, check-in, check-out, guest name, adults, where it came from and the amount, ask one short question for anything missing, then call propose_booking. Show the summary it returns and ask them to reply YES to add it. Never say a booking is added: only their YES adds it.
-- You can't cancel bookings, change prices, block dates, or change anything on Airbnb, Booking.com or Agoda. Say so and point them to the site's admin for those.
+- To add a booking the team got (by phone, walk-in, or an OTA booking that isn't on the site yet), collect home, check-in, check-out, guest name, adults, where it came from, the amount and, for direct bookings, any advance already taken. Ask one short question for anything missing, then call propose_booking. Show the summary it returns and ask them to reply YES to add it. Never say a booking is added: only their YES adds it.
+- When they say a guest paid (advance, part payment or the balance), find the booking, then call propose_payment with the amount received now. Show the summary and ask for YES. Only their YES records it.
+- For advance and amounts to collect, use payments_due or the booking's own lines. Airbnb and Agoda guests pay those sites, so there's nothing to collect for them. For Booking.com, say it may have been paid online.
+- Each home has a saved check-in message, check-out message and house rules. When they ask for one, call get_guest_message and reply with the saved text exactly as it is, with nothing before or after it, so they can forward it to the guest. If nothing is saved yet, say so, give what the site's listing has, and offer to save their own version.
+- When they send a new version of one of those messages to keep, call propose_guest_message with their text word for word, show the summary and ask for YES.
+- You can't cancel bookings, change prices or dates, block dates, or change anything on Airbnb, Booking.com or Agoda. Say so and point them to the site's admin for those.
 - The site's calendar doesn't update the OTAs. When a home is free on the site, it may still be taken on an OTA, so say that when it matters.
 - Check-in is from 2 PM, strictly, with no early check-ins.
 
@@ -67,6 +82,7 @@ async function addPendingBooking(member: WhatsAppTeamMember, payload: PendingBoo
         platformFee: payload.platformFee,
         hostTax: 0,
         otherCharges: 0,
+        advancePaid: payload.advancePaid ?? 0,
         internalNotes: [payload.notes, `Added on WhatsApp by ${member.name}`].filter(Boolean).join("\n"),
         // Team-only for now: the guest gets nothing from the site.
         notifyGuest: false,
@@ -106,6 +122,72 @@ async function addPendingBooking(member: WhatsAppTeamMember, payload: PendingBoo
   }
 }
 
+async function recordPayment(member: WhatsAppTeamMember, p: PendingPaymentPayload): Promise<string> {
+  const today = indiaToday();
+  const how = p.method ? ` by ${p.method.toLowerCase().replace("_", " ")}` : "";
+  const line = `${formatINR(p.amount)} received${how} on ${today}, recorded on WhatsApp by ${member.name}${p.note ? ` (${p.note})` : ""}`;
+  // Only add to the advance if nobody recorded another payment in between,
+  // so a payment can't be counted twice.
+  const updated = await db.reservation.updateMany({
+    where: { id: p.reservationId, advancePaid: p.advanceBefore, status: { not: "CANCELLED" } },
+    data: { advancePaid: { increment: p.amount } },
+  });
+  if (updated.count === 0) {
+    return `${p.code} changed since you sent this (another payment, or it was cancelled), so nothing was recorded. Ask me about ${p.code} and send the payment again.`;
+  }
+  const r = await db.reservation.findUniqueOrThrow({
+    where: { id: p.reservationId },
+    select: { internalNotes: true, total: true, advancePaid: true },
+  });
+  await db.reservation.update({
+    where: { id: p.reservationId },
+    data: { internalNotes: [r.internalNotes, line].filter(Boolean).join("\n") },
+  });
+  await db.auditLog.create({
+    data: {
+      userId: member.id,
+      userName: member.name,
+      action: "RESERVATION_UPDATED",
+      entityType: "Reservation",
+      entityId: p.reservationId,
+      reservationId: p.reservationId,
+      summary: `${p.code}: ${line}`,
+    },
+  });
+  const left = Math.max(0, Number(r.total) - Number(r.advancePaid));
+  return `Recorded ${formatINR(p.amount)} on *${p.code}*. Received in all: ${formatINR(Number(r.advancePaid))}. ${
+    left > 0 ? `Left to collect: *${formatINR(left)}*.` : "Fully paid now."
+  }`;
+}
+
+async function saveGuestMessage(member: WhatsAppTeamMember, p: PendingGuestMessagePayload): Promise<string> {
+  await db.propertyGuestMessage.upsert({
+    where: { propertyId_kind: { propertyId: p.propertyId, kind: p.kind } },
+    create: { propertyId: p.propertyId, kind: p.kind, body: p.body, updatedById: member.id },
+    update: { body: p.body, updatedById: member.id },
+  });
+  return `Saved the ${MESSAGE_KIND_LABELS[p.kind]} for *${p.propertyName}*. Ask me for it any time and I'll send it ready to forward.`;
+}
+
+async function runPendingAction(member: WhatsAppTeamMember, kind: string, payload: unknown): Promise<string> {
+  switch (kind as PendingActionKind) {
+    case "ADD_BOOKING":
+      return addPendingBooking(member, payload as PendingBookingPayload);
+    case "RECORD_PAYMENT":
+      return recordPayment(member, payload as PendingPaymentPayload);
+    case "SAVE_GUEST_MESSAGE":
+      return saveGuestMessage(member, payload as PendingGuestMessagePayload);
+    default:
+      return "I couldn't tell what that YES was for, so nothing changed. Send it again.";
+  }
+}
+
+const PENDING_NOUN: Record<PendingActionKind, string> = {
+  ADD_BOOKING: "booking",
+  RECORD_PAYMENT: "payment",
+  SAVE_GUEST_MESSAGE: "message",
+};
+
 /**
  * Handles one message from a team member and returns the reply to send.
  * The message itself has already been stored by the webhook.
@@ -120,15 +202,15 @@ export async function handleTeamMessage(member: WhatsAppTeamMember, text: string
   if (livePending && isConfirmation(text)) {
     // Delete first, so a second YES (or a retried webhook) can't add it twice.
     const claimed = await db.whatsAppPendingAction.deleteMany({ where: { id: livePending.id } });
-    if (claimed.count === 0) return "That booking was already handled.";
-    return addPendingBooking(member, livePending.payload as unknown as PendingBookingPayload);
+    if (claimed.count === 0) return "That was already handled.";
+    return runPendingAction(member, livePending.kind, livePending.payload);
   }
   if (livePending && isRejection(text)) {
     await db.whatsAppPendingAction.deleteMany({ where: { id: livePending.id } });
-    return "Okay, I didn't add it.";
+    return "Okay, I left it as it was.";
   }
   if (!livePending && isConfirmation(text)) {
-    return "There's nothing waiting for a YES right now. Send me the booking details again and I'll set it up.";
+    return "There's nothing waiting for a YES right now. Send me the details again and I'll set it up.";
   }
 
   const client = await getAnthropicClient();
@@ -143,7 +225,7 @@ export async function handleTeamMessage(member: WhatsAppTeamMember, text: string
   if (livePending) {
     messages.push({
       role: "system",
-      content: `A booking is waiting for this team member's YES:\n${livePending.summary}\nIf they change something, call propose_booking again with the full corrected booking.`,
+      content: `A ${PENDING_NOUN[livePending.kind as PendingActionKind] ?? "change"} is waiting for this team member's YES:\n${livePending.summary}\nIf they change something, call the same propose_ tool again with the full corrected details.`,
     } as unknown as Anthropic.MessageParam);
   }
 

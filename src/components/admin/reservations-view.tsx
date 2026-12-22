@@ -73,6 +73,7 @@ export type ReservationDetail = {
   platformFee: number;
   hostTax: number;
   otherCharges: number;
+  advancePaid: number;
   netPayout: number;
   total: number;
   internalNotes: string | null;
@@ -627,6 +628,7 @@ function ReservationDetailSheet({
               platformFee: r.platformFee,
               hostTax: r.hostTax,
               otherCharges: r.otherCharges,
+              advancePaid: r.advancePaid,
             }),
         },
         r.status === "CONFIRMED" && started && {
@@ -832,6 +834,13 @@ function ReservationDetailSheet({
             <Row label="Other charges" value={`− ${formatINR(r.otherCharges)}`} />
             <Row label="Final payout" value={formatINR(r.netPayout)} strong />
           </Section>
+
+          {r.source !== "AIRBNB" && r.source !== "AGODA" && (
+            <Section title="Guest payment">
+              <Row label="Advance received" value={formatINR(r.advancePaid)} />
+              <Row label="To collect at check-in" value={formatINR(Math.max(0, r.total - r.advancePaid))} strong />
+            </Section>
+          )}
 
           <Section title="Payments">
             {r.payments.length === 0 ? (

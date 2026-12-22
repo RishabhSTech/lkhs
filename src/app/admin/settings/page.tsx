@@ -61,7 +61,7 @@ function buildIntegrations(mailboxStatus: string | null) {
       detail: "WhatsApp Business API · team only",
       status: WHATSAPP_IS_LIVE ? "Connected" : "Not connected",
       note: WHATSAPP_IS_LIVE
-        ? "Booking updates, the 8 AM plan and the team assistant run on WhatsApp. Guests get nothing on WhatsApp."
+        ? "Booking updates, the 9 PM plan for the next day and the team assistant run on WhatsApp. Guests get nothing on WhatsApp."
         : "Team WhatsApp messages are logged, not delivered.",
     },
     {
