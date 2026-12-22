@@ -118,6 +118,9 @@ export async function SiteFooter() {
             <Link href="/contact" className="transition-colors hover:text-white">
               Support
             </Link>
+            <Link href="/privacy" className="transition-colors hover:text-white">
+              Privacy
+            </Link>
             <Link href="/admin" className="transition-colors hover:text-white">
               Team login
             </Link>
