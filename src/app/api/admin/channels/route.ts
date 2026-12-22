@@ -8,7 +8,23 @@ const linkSchema = z.object({
   channelCode: z.enum(["WEBSITE", "AIRBNB", "BOOKING_COM", "AGODA"]),
   propertyId: z.string().min(1),
   externalListingId: z.string().max(120),
+  // Calendar export link. Only Booking.com's own https host is accepted,
+  // since the server fetches it.
+  icalUrl: z
+    .string()
+    .max(1000)
+    .optional()
+    .refine((value) => !value || isBookingComCalendarUrl(value), "That isn't a Booking.com calendar link."),
 });
+
+function isBookingComCalendarUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && (url.hostname === "booking.com" || url.hostname.endsWith(".booking.com"));
+  } catch {
+    return false;
+  }
+}
 
 const unlinkSchema = z.object({
   channelCode: z.enum(["WEBSITE", "AIRBNB", "BOOKING_COM", "AGODA"]),
@@ -21,6 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Check the connection details - something there isn't right." }, { status: 400 });
   }
   const { channelCode, propertyId, externalListingId } = parsed.data;
+  const icalUrl = channelCode === "BOOKING_COM" ? parsed.data.icalUrl || null : undefined;
 
   const auth = await guardApi(INVENTORY_ROLES);
   if ("error" in auth) return auth.error;
@@ -44,11 +61,13 @@ export async function POST(request: Request) {
       channelId: channel.id,
       propertyId,
       externalListingId: externalListingId || null,
+      ...(icalUrl !== undefined ? { icalUrl } : {}),
       status: externalListingId ? "DISCONNECTED" : "NOT_CONFIGURED",
       ...(unit ? { rooms: { create: { unitId: unit.id } } } : {}),
     },
     update: {
       externalListingId: externalListingId || null,
+      ...(icalUrl !== undefined ? { icalUrl, lastSyncAt: null } : {}),
       status: externalListingId ? "DISCONNECTED" : "NOT_CONFIGURED",
     },
   });
@@ -98,7 +117,7 @@ export async function DELETE(request: Request) {
 
   await db.channelProperty.updateMany({
     where: { channelId: channel.id, propertyId },
-    data: { externalListingId: null, status: "NOT_CONFIGURED", lastSyncAt: null },
+    data: { externalListingId: null, icalUrl: null, status: "NOT_CONFIGURED", lastSyncAt: null },
   });
 
   await db.auditLog.create({

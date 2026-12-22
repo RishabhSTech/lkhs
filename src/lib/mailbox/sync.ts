@@ -7,37 +7,11 @@ import { describeImapError, fetchNewMessages, isImapAuthFailure, type ImapCreden
 import { sourceFromAddress } from "@/lib/mailbox/parse-email";
 import { extractBookingInfo, type ExtractedBookingInfo } from "@/lib/mailbox/extract-booking-info";
 import { matchPropertyByHint } from "@/lib/mailbox/match-property";
+import { fillBookingComGaps, parseBookingComSubject } from "@/lib/mailbox/booking-com";
+import { syncChannelCalendars } from "@/lib/channels/ical-sync";
 import { decrypt } from "@/lib/mailbox/crypto";
-import { postBookingFinancials } from "@/lib/booking/create-reservation";
+import { AUTO_POSTED, repostBookingFinancials } from "@/lib/booking/repost-financials";
 import { withheldTax } from "@/lib/booking/payout";
-
-/**
- * Booking money posted automatically (revenue, commission, fees) carries no
- * createdById; anything finance staff entered by hand does and is left alone.
- */
-const AUTO_POSTED = { createdById: null } as const;
-
-/** Rebuilds a booking's auto-posted finance entries from its current amounts. */
-async function repostBookingFinancials(
-  tx: Prisma.TransactionClient,
-  r: {
-    id: string; propertyId: string; source: BookingSource; checkIn: Date; total: Prisma.Decimal;
-    platformFee: Prisma.Decimal; hostTax: Prisma.Decimal; otherCharges: Prisma.Decimal; hasCustomFinancials: boolean;
-  },
-) {
-  await tx.transaction.deleteMany({ where: { reservationId: r.id, ...AUTO_POSTED } });
-  await postBookingFinancials(tx, {
-    propertyId: r.propertyId,
-    reservationId: r.id,
-    total: Number(r.total),
-    source: r.source,
-    date: r.checkIn,
-    platformFee: Number(r.platformFee),
-    hostTax: Number(r.hostTax),
-    otherCharges: Number(r.otherCharges),
-    hasCustomFinancials: r.hasCustomFinancials,
-  });
-}
 
 const CONFIDENCE_THRESHOLD_FOR_AUTO_BOOKING = 0.6;
 // How far back to search on a poll - deliberately wider than the 5-minute
@@ -276,6 +250,9 @@ async function pollInbox(integration: NonNullable<Awaited<ReturnType<typeof getM
     data: { lastSyncAt: new Date(), status: "CONNECTED", consecutiveFailures: 0, lastError: null },
   });
 
+  // Booking.com's emails have no check-out date - its calendar link fills it in.
+  await syncChannelCalendars().catch((error) => console.error("[ical] calendar sync failed", error));
+
   if (wasBroken) {
     // lastSyncAt was kept while it was broken, so this poll searched back to
     // the last good one and caught up on everything that arrived meanwhile.
@@ -454,8 +431,17 @@ export async function upsertBookingFromEmail(args: {
   source: BookingSource;
   extraction: ExtractedBookingInfo;
 }) {
-  const { emailMessageId, envelope, source, extraction } = args;
+  const { emailMessageId, envelope, source } = args;
   const label = OTA_LABELS[source] ?? source;
+
+  // Booking.com's emails leave out the check-out date (and usually the guest
+  // name and price) - take what the subject gives and hold the arrival night
+  // until the Booking.com calendar link supplies the check-out.
+  const { extraction, checkOutPending } =
+    source === "BOOKING_COM"
+      ? fillBookingComGaps(args.extraction, envelope.subject)
+      : { extraction: args.extraction, checkOutPending: false };
+  args = { ...args, extraction };
 
   // Best-effort parse up front so the guest-email fallback lookup below can
   // require the dates to be in the same ballpark - without this, a repeat
@@ -507,7 +493,13 @@ export async function upsertBookingFromEmail(args: {
   }
 
   // BOOKING_CONFIRMED or BOOKING_MODIFIED from here.
-  if (extraction.confidence < CONFIDENCE_THRESHOLD_FOR_AUTO_BOOKING) {
+  // Booking.com's subject line states the reservation number and arrival
+  // date outright, so a low model confidence (the body says almost nothing)
+  // is no reason to set the booking aside.
+  const subjectIsAuthoritative =
+    source === "BOOKING_COM" &&
+    Boolean(parseBookingComSubject(envelope.subject).reservationNumber && parseBookingComSubject(envelope.subject).arrival);
+  if (extraction.confidence < CONFIDENCE_THRESHOLD_FOR_AUTO_BOOKING && !subjectIsAuthoritative) {
     await needsReview(args, "Booking-looking email, but extraction confidence was too low to auto-create a reservation.");
     return;
   }
@@ -523,6 +515,11 @@ export async function upsertBookingFromEmail(args: {
   } catch {
     await needsReview(args, "Booking email had unparseable dates - logged as a message instead.");
     return;
+  }
+  // A Booking.com change email with no check-out on a stay we already have:
+  // keep the stay as it is and let the calendar link re-read the check-out.
+  if (checkOutPending && existing && existing.checkIn.getTime() === checkIn.getTime()) {
+    checkOut = existing.checkOut;
   }
   if (checkOut <= checkIn) {
     await needsReview(args, "Booking email's check-out wasn't after check-in - logged as a message instead.");
@@ -570,8 +567,16 @@ export async function upsertBookingFromEmail(args: {
     };
   }
 
-  const rawData = { extraction, emailMessageId, fromAddress: envelope.from, subject: envelope.subject } as Prisma.InputJsonValue;
-  const internalNotes = `Auto-created from a parsed ${label} email - please verify guest details and amount.`;
+  const rawData = {
+    extraction,
+    emailMessageId,
+    fromAddress: envelope.from,
+    subject: envelope.subject,
+    ...(checkOutPending ? { checkOutPending: true } : {}),
+  } as Prisma.InputJsonValue;
+  const internalNotes = checkOutPending
+    ? `Auto-created from ${label}'s email, which has no check-out date or guest details - only the arrival night is held. The check-out is filled in from the ${label} calendar link once it's connected; otherwise set it from the extranet.`
+    : `Auto-created from a parsed ${label} email - please verify guest details and amount.`;
 
   try {
     if (existing) {
@@ -610,6 +615,7 @@ export async function upsertBookingFromEmail(args: {
                   rawData,
                 }
               : {}),
+            ...(checkOutPending ? { rawData } : {}),
           },
         });
         await repostBookingFinancials(tx, updated);
@@ -661,8 +667,10 @@ export async function upsertBookingFromEmail(args: {
       await recordProcessed(args, created.id, null);
       await alertTeam({
         type: "NEW_BOOKING",
-        title: `New ${label} booking`,
-        body: `${extraction.guestName ?? "A guest"} booked ${property.name} · ${created.code} (from a parsed email - please verify).`,
+        title: checkOutPending ? `New ${label} booking - check-out date needed` : `New ${label} booking`,
+        body: checkOutPending
+          ? `${extraction.guestName ?? "A guest"} booked ${property.name}, arriving ${extraction.checkIn} · ${created.code}. ${label}'s email has no check-out date, so only the arrival night is held for now.`
+          : `${extraction.guestName ?? "A guest"} booked ${property.name} · ${created.code} (from a parsed email - please verify).`,
         severity: "INFO",
         link: `/admin/reservations?code=${created.code}`,
       });

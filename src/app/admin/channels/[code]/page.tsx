@@ -102,6 +102,7 @@ export default async function ChannelGuidePage({
               locationArea: p.locationArea,
               status: connection?.status ?? "NOT_CONFIGURED",
               externalListingId: connection?.externalListingId ?? null,
+              icalUrl: connection?.icalUrl ?? null,
               lastSyncAt: connection?.lastSyncAt?.toISOString() ?? null,
               lastError:
                 connection?.syncLogs[0]?.status === "ERROR"
