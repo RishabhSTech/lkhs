@@ -22,9 +22,13 @@ type PropertyRow = {
   locationArea: string;
   status: string;
   externalListingId: string | null;
+  icalUrl: string | null;
   lastSyncAt: string | null;
   lastError: string | null;
 };
+
+/** The field that holds the channel's own listing/property ID. */
+const ID_KEYS = ["listingId", "hotelId", "propertyId"];
 
 const STATUS_STYLES: Record<string, string> = {
   CONNECTED: "border-chart-1/25 bg-chart-1/10 text-chart-1",
@@ -51,7 +55,13 @@ export function ChannelConnectList({
 
   function openFor(property: PropertyRow) {
     setEditing(property);
-    setValues({ listingId: property.externalListingId ?? "" });
+    setValues(
+      Object.fromEntries(
+        fields
+          .filter((f) => ID_KEYS.includes(f.key) || f.key === "calendarUrl")
+          .map((f) => [f.key, (f.key === "calendarUrl" ? property.icalUrl : property.externalListingId) ?? ""]),
+      ),
+    );
   }
 
   async function save() {
@@ -64,8 +74,10 @@ export function ChannelConnectList({
         body: JSON.stringify({
           channelCode,
           propertyId: editing.id,
-          externalListingId:
-            values.listingId ?? values.hotelId ?? values.propertyId ?? "",
+          externalListingId: values[fields.find((f) => ID_KEYS.includes(f.key))?.key ?? "listingId"] ?? "",
+          ...(fields.some((f) => f.key === "calendarUrl")
+            ? { icalUrl: values.calendarUrl?.trim() ?? "" }
+            : {}),
         }),
       });
       const data = await res.json();

@@ -97,6 +97,12 @@ export const CHANNEL_GUIDES: Record<ChannelCode, ChannelGuide> = {
         help: "Found in the Extranet under Account → Property details.",
       },
       {
+        key: "calendarUrl",
+        label: "Calendar export link",
+        placeholder: "https://ical.booking.com/v1/export?t=…",
+        help: "Extranet → Rates & availability → Sync calendars → Export calendar. Booking.com's emails have no check-out date, so it's read from here.",
+      },
+      {
         key: "username",
         label: "Machine account username",
         placeholder: "limekraft_xml",

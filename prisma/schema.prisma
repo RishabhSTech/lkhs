@@ -682,6 +682,9 @@ model ChannelProperty {
   channelId         String
   propertyId        String
   externalListingId String?
+  /// The channel's calendar export link (iCal). Booking.com's emails leave
+  /// out the check-out date, so this is where it comes from.
+  icalUrl           String?
   status            ChannelConnectionStatus @default(NOT_CONFIGURED)
   lastSyncAt        DateTime?
   createdAt         DateTime                @default(now())
