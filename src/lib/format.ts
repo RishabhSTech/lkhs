@@ -80,3 +80,29 @@ export function formatBucket(key: string, long = false) {
   }
   return formatMonth(`${key}-01`);
 }
+
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Parts for the date box on booking lists: big day numbers, the month(s)
+ * above them and the night count below. Check-in/out are calendar dates
+ * (stored as UTC midnight), so this reads them in UTC.
+ *   23–24 Dec          → { days: "23–24", months: "Dec",     nights: 1 }
+ *   23 Dec – 2 Jan '27 → { days: "23–2",  months: "Dec–Jan", nights: 10 }
+ */
+export function stayDateParts(from: Date | string, to: Date | string) {
+  const a = new Date(from);
+  const b = new Date(to);
+  const sameMonth =
+    a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear();
+  const nights = Math.max(1, Math.round((b.getTime() - a.getTime()) / 86_400_000));
+  return {
+    days: `${a.getUTCDate()}–${b.getUTCDate()}`,
+    months: sameMonth
+      ? MONTH_SHORT[a.getUTCMonth()]
+      : `${MONTH_SHORT[a.getUTCMonth()]}–${MONTH_SHORT[b.getUTCMonth()]}`,
+    nights,
+    /** Full range for screen readers and tooltips. */
+    label: formatDateRange(a, b),
+  };
+}

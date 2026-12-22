@@ -8,6 +8,7 @@ import { getCurrentAdminUser } from "@/lib/auth/current-user";
 import { getPropertyScope, inScope, outOfScope } from "@/lib/auth/guards";
 import { EXPENSE_SUBMIT_ROLES, FINANCE_ROLES } from "@/lib/auth/roles";
 import { formatINR } from "@/lib/format";
+import { sendPushToTeam } from "@/lib/notifications/push";
 import { resolveExpenseDates } from "@/lib/finance/expense-dates";
 import { PAYER_VALUES } from "@/lib/finance/payers";
 
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
   });
 
   if (!isFinance) {
-    await db.notification.create({
+    const notification = await db.notification.create({
       data: {
         type: "EXPENSE_PENDING",
         title: "Expense waiting for approval",
@@ -146,6 +147,14 @@ export async function POST(request: Request) {
         link: "/admin/finance/expenses?status=PENDING",
       },
     });
+    // Push only (no team email): the expense is already saved, so a push
+    // problem must never turn this into a failed request.
+    await sendPushToTeam({
+      title: notification.title,
+      body: notification.body,
+      link: notification.link,
+      tag: notification.id,
+    }).catch((error) => console.error("[push] expense alert failed", error));
   }
 
   return NextResponse.json({ id: transaction.id });

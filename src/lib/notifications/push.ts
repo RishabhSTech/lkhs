@@ -25,7 +25,17 @@ export type PushPayload = {
   title: string;
   body: string;
   link?: string | null;
+  /** Identifies this one alert on the device. Alerts with the same tag
+   * replace each other, so every alert needs its own (the notification id). */
+  tag?: string;
 };
+
+/**
+ * High urgency so phones in low-power mode (iPhone home screen apps
+ * included) don't hold a booking or guest message back; a day's TTL so an
+ * alert still arrives if the phone was off for a while.
+ */
+export const PUSH_SEND_OPTIONS = { urgency: "high", TTL: 60 * 60 * 24 } as const;
 
 /** Sends to every stored subscription; prunes any the push service reports as gone. */
 export async function sendPushToTeam(payload: PushPayload): Promise<void> {
@@ -49,6 +59,7 @@ export async function sendPushToTeam(payload: PushPayload): Promise<void> {
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           body,
+          PUSH_SEND_OPTIONS,
         );
       } catch (error) {
         const statusCode = (error as { statusCode?: number }).statusCode;
