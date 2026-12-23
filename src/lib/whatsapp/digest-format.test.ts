@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestPhones, formatDailyDigest, moneyLine, shortHomeName } from "./digest-format";
+import { digestRecipients, formatDailyDigest, moneyLine, shortHomeName } from "./digest-format";
 
 describe("shortHomeName", () => {
   it("drops the listing extras", () => {
@@ -54,12 +54,15 @@ describe("formatDailyDigest", () => {
   });
 });
 
-describe("digestPhones", () => {
-  it("reads a comma list into WhatsApp numbers, once each", () => {
-    expect(digestPhones("98765 43210, +91 91234-56789,9876543210")).toEqual(["919876543210", "919123456789"]);
+describe("digestRecipients", () => {
+  it("reads login emails and WhatsApp numbers, once each", () => {
+    expect(digestRecipients("Priya@Example.com, 98765 43210, +91 91234-56789,9876543210")).toEqual({
+      emails: ["priya@example.com"],
+      phones: ["919876543210", "919123456789"],
+    });
   });
   it("means the whole team when unset", () => {
-    expect(digestPhones(undefined)).toBeNull();
-    expect(digestPhones("  ")).toBeNull();
+    expect(digestRecipients(undefined)).toBeNull();
+    expect(digestRecipients("  , ")).toBeNull();
   });
 });

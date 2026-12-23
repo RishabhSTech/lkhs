@@ -4,7 +4,7 @@ import { stayBalance } from "@/lib/booking/balance";
 import { operatingProperty } from "@/lib/property/back-office";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
 import { getWhatsAppTeam, sendToTeamMember, sendToWhatsAppTeam } from "@/lib/whatsapp/team";
-import { digestPhones, formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
+import { digestRecipients, formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
 
 const SOURCE_LABELS: Record<string, string> = {
   DIRECT: "Direct",
@@ -58,18 +58,18 @@ export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
 export async function sendDailyDigest() {
   const tomorrow = toISODate(addDays(parseISODate(indiaToday()), 1));
   const text = formatDailyDigest(await buildDailyDigest(tomorrow));
-  const phones = digestPhones();
-  if (!phones) {
+  const to = digestRecipients();
+  if (!to) {
     await sendToWhatsAppTeam(text);
     return;
   }
   const team = await getWhatsAppTeam();
-  for (const phone of phones) {
-    const member = team.find((m) => m.phone === phone);
-    if (!member) {
-      console.warn(`[whatsapp] digest: ${phone.slice(0, 4)}… is not a team member with this phone, skipped`);
-      continue;
-    }
+  const members = team.filter((m) => to.emails.includes(m.email) || to.phones.includes(m.phone));
+  const missing = to.emails.length + to.phones.length - members.length;
+  if (missing > 0) {
+    console.warn(`[whatsapp] digest: ${missing} of WHATSAPP_DIGEST_TO is not a team member with a phone, skipped`);
+  }
+  for (const member of members) {
     await sendToTeamMember(member, text).catch((error) => console.error("[whatsapp] digest send failed", error));
   }
 }

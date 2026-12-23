@@ -25,12 +25,13 @@ export type WhatsAppTeamMember = {
   name: string;
   role: RoleName;
   phone: string;
+  email: string;
 };
 
 export async function getWhatsAppTeam(): Promise<WhatsAppTeamMember[]> {
   const users = await db.user.findMany({
     where: { role: { in: WHATSAPP_TEAM_ROLES }, phone: { not: null } },
-    select: { id: true, name: true, role: true, phone: true },
+    select: { id: true, name: true, role: true, phone: true, email: true },
     orderBy: { createdAt: "asc" },
   });
   const seen = new Set<string>();
@@ -39,7 +40,7 @@ export async function getWhatsAppTeam(): Promise<WhatsAppTeamMember[]> {
     const phone = normalizeWhatsAppPhone(user.phone);
     if (!phone || seen.has(phone)) continue;
     seen.add(phone);
-    team.push({ id: user.id, name: user.name, role: user.role, phone });
+    team.push({ id: user.id, name: user.name, role: user.role, phone, email: (user.email ?? "").toLowerCase() });
   }
   return team;
 }

@@ -74,14 +74,23 @@ export function formatDailyDigest(data: DigestData): string {
 }
 
 /**
- * WHATSAPP_DIGEST_PHONES lists who gets the evening plan (comma-separated
- * numbers). Each must be a team member, since only the team can talk to the
- * assistant. Unset means the whole team.
+ * WHATSAPP_DIGEST_TO lists who gets the evening plan: team members' site
+ * login emails or WhatsApp numbers, comma-separated. Each must be a team
+ * member, since only the team can talk to the assistant. Unset means the
+ * whole team.
  */
-export function digestPhones(raw = process.env.WHATSAPP_DIGEST_PHONES): string[] | null {
-  const phones = (raw ?? "")
-    .split(/[,;]+/)
-    .map((p) => normalizeWhatsAppPhone(p))
-    .filter((p): p is string => Boolean(p));
-  return phones.length ? [...new Set(phones)] : null;
+export function digestRecipients(raw = process.env.WHATSAPP_DIGEST_TO): { emails: string[]; phones: string[] } | null {
+  const emails = new Set<string>();
+  const phones = new Set<string>();
+  for (const part of (raw ?? "").split(/[,;]+/)) {
+    const item = part.trim();
+    if (!item) continue;
+    if (item.includes("@")) {
+      emails.add(item.toLowerCase());
+      continue;
+    }
+    const phone = normalizeWhatsAppPhone(item);
+    if (phone) phones.add(phone);
+  }
+  return emails.size || phones.size ? { emails: [...emails], phones: [...phones] } : null;
 }
