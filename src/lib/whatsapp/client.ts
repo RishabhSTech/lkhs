@@ -128,19 +128,46 @@ export async function registerWhatsAppNumber(pin: string): Promise<{ ok: true } 
       method: "POST",
       headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", pin }),
-      signal: AbortSignal.timeout(15_000),
+      // Meta can take well over 15 seconds to register a number.
+      signal: AbortSignal.timeout(45_000),
     });
-    const data = (await res.json().catch(() => null)) as
-      | { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } }
-      | null;
-    if (!res.ok || data?.success === false) {
-      const e = data?.error;
-      return { ok: false, error: e ? `${e.error_user_msg ?? e.message ?? "Meta refused it"} (code ${e.code ?? res.status})` : `HTTP ${res.status}` };
-    }
-    return { ok: true };
+    return await graphResult(res);
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "The request to Meta failed." };
   }
+}
+
+/**
+ * Subscribes this app to the team's WhatsApp Business Account so Meta sends
+ * the account's incoming messages to the site's webhook. Without it the
+ * webhook only ever gets Meta's dashboard tests. Safe to run more than once.
+ */
+export async function subscribeAppToWhatsAppAccount(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const config = getWhatsAppConfig();
+  if (!config) return { ok: false, error: "WhatsApp isn't set up on the site yet: the access key or phone number id is missing." };
+  const accountId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim();
+  if (!accountId) return { ok: false, error: "WHATSAPP_BUSINESS_ACCOUNT_ID isn't set on the site." };
+  try {
+    const res = await fetch(`https://graph.facebook.com/${config.graphVersion}/${accountId}/subscribed_apps`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.token}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return await graphResult(res);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The request to Meta failed." };
+  }
+}
+
+async function graphResult(res: Response): Promise<{ ok: true } | { ok: false; error: string }> {
+  const data = (await res.json().catch(() => null)) as
+    | { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } }
+    | null;
+  if (!res.ok || data?.success === false) {
+    const e = data?.error;
+    return { ok: false, error: e ? `${e.error_user_msg ?? e.message ?? "Meta refused it"} (code ${e.code ?? res.status})` : `HTTP ${res.status}` };
+  }
+  return { ok: true };
 }
 
 /** Free-form text. Only delivered inside the 24 hours after the person last wrote. */
