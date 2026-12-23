@@ -8,6 +8,7 @@ import { getNotificationProvider, type SendResult } from "@/lib/notifications/pr
 import { renderTemplate } from "@/lib/notifications/templates";
 import { alertTeam } from "@/lib/notifications/alert";
 import { enqueueChannelSync } from "@/lib/queue";
+import { findOrCreateGuest } from "@/lib/guests/match";
 
 export class InventoryConflictError extends Error {
   constructor() {
@@ -16,12 +17,7 @@ export class InventoryConflictError extends Error {
   }
 }
 
-export class GuestConflictError extends Error {
-  constructor() {
-    super("That email and phone number belong to different guests. Use one guest's details or leave one field blank.");
-    this.name = "GuestConflictError";
-  }
-}
+export { GuestConflictError } from "@/lib/guests/match";
 
 function isInventoryConflict(error: unknown) {
   return (
@@ -214,41 +210,7 @@ async function upsertGuest(
   guest: CreateReservationInput["guest"],
   userId: string | null,
 ) {
-  const [emailGuest, phoneGuest] = await Promise.all([
-    guest.email
-      ? tx.guest.findFirst({ where: { email: guest.email } })
-      : Promise.resolve(null),
-    guest.phone
-      ? tx.guest.findFirst({ where: { phone: guest.phone } })
-      : Promise.resolve(null),
-  ]);
-
-  if (emailGuest && phoneGuest && emailGuest.id !== phoneGuest.id) {
-    throw new GuestConflictError();
-  }
-
-  const existing = emailGuest ?? phoneGuest;
-
-  if (existing) {
-    return tx.guest.update({
-      where: { id: existing.id },
-      data: {
-        name: guest.name,
-        email: guest.email ?? existing.email,
-        phone: guest.phone ?? existing.phone,
-        userId: existing.userId ?? userId,
-      },
-    });
-  }
-
-  return tx.guest.create({
-    data: {
-      name: guest.name,
-      email: guest.email ?? null,
-      phone: guest.phone ?? null,
-      userId,
-    },
-  });
+  return findOrCreateGuest(tx, { ...guest, userId });
 }
 
 /** Revenue plus its OTA/payment fees are posted as separate transactions. */

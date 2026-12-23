@@ -5,12 +5,14 @@ import { db } from "@/lib/db";
 import { formatDateLong, formatINR } from "@/lib/format";
 import { EmptyState } from "@/components/site/empty-state";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
-import { OFFICE_ROLES } from "@/lib/auth/roles";
+import { BOOKING_WRITE_ROLES, OFFICE_ROLES } from "@/lib/auth/roles";
+import { DeleteGuestButton } from "@/components/admin/delete-guest-button";
 
 export const dynamic = "force-dynamic";
 
 export default async function GuestsPage() {
-  await requirePortfolioAccess(OFFICE_ROLES);
+  const { user } = await requirePortfolioAccess(OFFICE_ROLES);
+  const canDelete = BOOKING_WRITE_ROLES.includes(user.role);
   const guests = await db.guest.findMany({
     include: {
       reservations: {
@@ -18,8 +20,8 @@ export default async function GuestsPage() {
         orderBy: { checkIn: "desc" },
       },
     },
+    // Every guest: the list used to stop at the first 60 names.
     orderBy: { name: "asc" },
-    take: 60,
   });
 
   const rows = guests.map((g) => {
@@ -67,7 +69,7 @@ export default async function GuestsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left">
-                  {["Guest", "Contact", "Bookings", "Total revenue", "Last stay", "Preferred property"].map(
+                  {["Guest", "Contact", "Bookings", "Total revenue", "Last stay", "Preferred property", ...(canDelete ? [""] : [])].map(
                     (h) => (
                       <th
                         key={h}
@@ -101,6 +103,11 @@ export default async function GuestsPage() {
                     <td className="px-4 py-3 text-muted-foreground">
                       {g.preferred ?? "-"}
                     </td>
+                    {canDelete && (
+                      <td className="px-2 py-1.5 text-right">
+                        <DeleteGuestButton guestId={g.id} name={g.name} bookings={g.bookings} />
+                      </td>
+                    )}
                   </RowLink>
                 ))}
               </tbody>
@@ -109,8 +116,13 @@ export default async function GuestsPage() {
 
           <ul className="mt-6 space-y-2.5 lg:hidden">
             {rows.map((g) => (
-              <li key={g.id}>
-                <Link href={g.href} className="block soft-card p-4 transition-colors active:bg-muted/60">
+              <li key={g.id} className="relative">
+                {canDelete && (
+                  <div className="absolute right-2 bottom-2 z-10">
+                    <DeleteGuestButton guestId={g.id} name={g.name} bookings={g.bookings} />
+                  </div>
+                )}
+                <Link href={g.href} className="block soft-card p-4 pr-12 transition-colors active:bg-muted/60">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-medium text-foreground">{g.name}</p>

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { findGuest } from "@/lib/guests/match";
 import { alertTeam } from "@/lib/notifications/alert";
 
 function safeEqual(a: string, b: string): boolean {
@@ -63,11 +64,11 @@ export async function POST(request: Request) {
     if (dupe) return NextResponse.json({ ok: true, duplicate: true });
   }
 
-  const guest = guestEmail
-    ? await db.guest.findFirst({ where: { email: guestEmail } })
-    : guestPhone
-      ? await db.guest.findFirst({ where: { phone: guestPhone } })
-      : null;
+  const guest = await findGuest(
+    db,
+    { name: guestName, email: guestEmail, phone: guestPhone },
+    { onConflict: "email" },
+  );
 
   const label = OTA_LABELS[source];
 

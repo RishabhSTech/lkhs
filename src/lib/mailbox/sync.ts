@@ -12,6 +12,7 @@ import { syncChannelCalendars } from "@/lib/channels/ical-sync";
 import { decrypt } from "@/lib/mailbox/crypto";
 import { AUTO_POSTED, repostBookingFinancials } from "@/lib/booking/repost-financials";
 import { withheldTax } from "@/lib/booking/payout";
+import { findGuest, findOrCreateGuest } from "@/lib/guests/match";
 
 const CONFIDENCE_THRESHOLD_FOR_AUTO_BOOKING = 0.6;
 // How far back to search on a poll - deliberately wider than the 5-minute
@@ -351,11 +352,11 @@ export async function ingestInquiryMessage(args: {
   const { emailMessageId, envelope, source, extraction } = args;
   const label = OTA_LABELS[source] ?? source;
 
-  const guest = extraction.guestEmail
-    ? await db.guest.findFirst({ where: { email: extraction.guestEmail } })
-    : extraction.guestPhone
-      ? await db.guest.findFirst({ where: { phone: extraction.guestPhone } })
-      : null;
+  const guest = await findGuest(
+    db,
+    { name: extraction.guestName, email: extraction.guestEmail, phone: extraction.guestPhone },
+    { onConflict: "email" },
+  );
 
   const guestName = extraction.guestName ?? "Guest";
 
@@ -394,22 +395,23 @@ export async function ingestInquiryMessage(args: {
   });
 }
 
-async function upsertGuestForEmail(guestName: string | null, guestEmail: string | null, guestPhone: string | null) {
-  const name = guestName ?? "Guest";
-  const existing = await db.guest.findFirst({
-    where: {
-      OR: [guestEmail ? { email: guestEmail } : undefined, guestPhone ? { phone: guestPhone } : undefined].filter(
-        Boolean,
-      ) as Prisma.GuestWhereInput[],
-    },
-  });
-  if (existing) {
-    return db.guest.update({
-      where: { id: existing.id },
-      data: { name, email: guestEmail ?? existing.email, phone: guestPhone ?? existing.phone },
-    });
-  }
-  return db.guest.create({ data: { name, email: guestEmail, phone: guestPhone } });
+/**
+ * Fills in contact details the booking's guest is missing from a follow-up
+ * email about a booking we already hold (reminders, changes, a re-read of
+ * the mailbox). The booking keeps its guest: filing a fresh guest for each
+ * of those emails is how one stay ended up as a dozen guest profiles.
+ */
+async function fillGuestFromEmail(guestId: string, extraction: ExtractedBookingInfo) {
+  const current = await db.guest.findUnique({ where: { id: guestId } });
+  if (!current) return;
+  const email = current.email ?? (extraction.guestEmail?.trim().toLowerCase() || null);
+  const phone = current.phone ?? (extraction.guestPhone?.trim() || null);
+  if (email === current.email && phone === current.phone) return;
+  await db.guest.update({ where: { id: current.id }, data: { email, phone } });
+}
+
+function guestDetails(extraction: ExtractedBookingInfo) {
+  return { name: extraction.guestName, email: extraction.guestEmail, phone: extraction.guestPhone };
 }
 
 function generateCode() {
@@ -458,7 +460,7 @@ export async function upsertBookingFromEmail(args: {
       ? await db.reservation.findFirst({
           where: {
             source,
-            guest: { email: extraction.guestEmail },
+            guest: { email: { equals: extraction.guestEmail.trim(), mode: "insensitive" } },
             ...(roughCheckIn
               ? { checkIn: { gte: addDays(roughCheckIn, -5), lte: addDays(roughCheckIn, 5) } }
               : {}),
@@ -543,7 +545,7 @@ export async function upsertBookingFromEmail(args: {
   }
 
   const nights = eachNight(checkIn, checkOut);
-  const guest = await upsertGuestForEmail(extraction.guestName, extraction.guestEmail, extraction.guestPhone);
+  if (existing) await fillGuestFromEmail(existing.guestId, extraction);
 
   let pricing: { nightlyRate: number; subtotal: number; cleaningFee: number; taxes: number; discount: number; total: number };
   if (extraction.amountTotal) {
@@ -623,6 +625,9 @@ export async function upsertBookingFromEmail(args: {
       await recordProcessed(args, existing.id, null);
     } else {
       const created = await db.$transaction(async (tx) => {
+        // Filed inside the booking's transaction, so an import that fails
+        // here and is retried on the next poll leaves no guest behind.
+        const guest = await findOrCreateGuest(tx, guestDetails(extraction), { onConflict: "email" });
         const reservation = await tx.reservation.create({
           data: {
             code: generateCode(),
@@ -679,9 +684,12 @@ export async function upsertBookingFromEmail(args: {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       // Genuine double-booking: those dates are already taken by another
       // reservation. Never silently overwritten - flagged for a human.
+      const knownGuest = existing
+        ? { id: existing.guestId }
+        : await findGuest(db, guestDetails(extraction), { onConflict: "email" });
       const loggedMessage = await db.message.create({
         data: {
-          guestId: guest.id,
+          guestId: knownGuest?.id ?? null,
           channel: "OTA",
           source,
           direction: "INBOUND",

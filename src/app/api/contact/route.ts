@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { findGuest } from "@/lib/guests/match";
 import { alertTeam } from "@/lib/notifications/alert";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
   }
   const { name, email, phone, message } = parsed.data;
 
-  const guest = await db.guest.findFirst({ where: { email } });
+  const guest = await findGuest(db, { email, phone }, { onConflict: "email", matchName: false });
 
   await db.message.create({
     data: {

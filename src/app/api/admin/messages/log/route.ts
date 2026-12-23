@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { findGuest } from "@/lib/guests/match";
 import { guardApi } from "@/lib/auth/guards";
 import { BOOKING_WRITE_ROLES } from "@/lib/auth/roles";
 import { alertTeam } from "@/lib/notifications/alert";
@@ -40,11 +41,11 @@ export async function POST(request: Request) {
   }
   const { source, guestName, guestEmail, guestPhone, body } = parsed.data;
 
-  const guest = guestEmail
-    ? await db.guest.findFirst({ where: { email: guestEmail } })
-    : guestPhone
-      ? await db.guest.findFirst({ where: { phone: guestPhone } })
-      : null;
+  const guest = await findGuest(
+    db,
+    { name: guestName, email: guestEmail, phone: guestPhone },
+    { onConflict: "email" },
+  );
 
   const label = OTA_LABELS[source];
 
