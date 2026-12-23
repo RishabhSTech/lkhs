@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { WHATSAPP_IS_LIVE } from "@/lib/whatsapp/client";
 import { ArrowRight } from "lucide-react";
 import { AdminPage, PageHeader } from "@/components/admin/page-header";
 import { UserManager } from "@/components/admin/user-manager";
+import { WhatsAppRegister } from "@/components/admin/whatsapp-register";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
@@ -57,9 +59,11 @@ function buildIntegrations(mailboxStatus: string | null) {
     },
     {
       name: "WhatsApp",
-      detail: "WhatsApp Business API",
-      status: "Not connected",
-      note: "Messages are logged, not delivered.",
+      detail: "WhatsApp Business API · team only",
+      status: WHATSAPP_IS_LIVE ? "Connected" : "Not connected",
+      note: WHATSAPP_IS_LIVE
+        ? "Booking updates, the 9 PM plan for the next day and the team assistant run on WhatsApp. Guests get nothing on WhatsApp."
+        : "Team WhatsApp messages are logged, not delivered.",
     },
     {
       name: "Channel manager",
@@ -228,6 +232,15 @@ export default async function SettingsPage() {
               ))}
             </ul>
           </section>
+
+          {WHATSAPP_IS_LIVE && isSuperAdmin && (
+            <section className="soft-card p-5">
+              <h2 className="text-sm font-semibold text-foreground">Register the WhatsApp number</h2>
+              <div className="mt-2">
+                <WhatsAppRegister />
+              </div>
+            </section>
+          )}
         </TabsContent>
 
         <TabsContent value="audit" className="mt-5">

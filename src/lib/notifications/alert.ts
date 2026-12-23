@@ -4,6 +4,8 @@ import { getNotificationProvider } from "@/lib/notifications/provider";
 import { sendPushToTeam } from "@/lib/notifications/push";
 import { absoluteUrl } from "@/lib/seo/site";
 import { renderTeamAlertHtml } from "@/lib/notifications/templates";
+import { formatAlertForWhatsApp, whatsappAlertTypes } from "@/lib/whatsapp/alert-format";
+import { sendToWhatsAppTeam } from "@/lib/whatsapp/team";
 
 export type TeamAlert = {
   type: NotificationType;
@@ -17,14 +19,18 @@ export type TeamAlert = {
   /** Extra lines (dates, total, guest contact...) shown in the team email
    * only. The in-app notification and push keep the short `body`. */
   details?: string[];
+  /** Leave this team member out of the WhatsApp copy - used when they
+   * caused the alert from WhatsApp themselves and already got a reply. */
+  skipWhatsAppUserId?: string;
 };
 
 /**
  * The one place a new inquiry (any channel - website, chat, or a manually
  * logged OTA message) becomes something a human actually notices: it writes
- * the in-app notification, pushes to every subscribed browser, and emails a
- * backup address - all three fire immediately, none of them depend on
- * someone having the admin panel open.
+ * the in-app notification, pushes to every subscribed browser, emails a
+ * backup address and, for booking alerts, messages the team on WhatsApp -
+ * all fire immediately, none of them depend on someone having the admin
+ * panel open.
  */
 export async function alertTeam(alert: TeamAlert) {
   const notification = await db.notification.create({
@@ -55,6 +61,17 @@ export async function alertTeam(alert: TeamAlert) {
             link: alert.link,
           }),
         })
+      : Promise.resolve(),
+    whatsappAlertTypes().has(alert.type)
+      ? sendToWhatsAppTeam(
+          formatAlertForWhatsApp({
+            title: alert.title,
+            body: alert.body,
+            details: alert.details,
+            absoluteLink: alert.link ? absoluteUrl(alert.link) : undefined,
+          }),
+          { excludeUserId: alert.skipWhatsAppUserId },
+        ).catch((error) => console.error("[whatsapp] team alert failed", error))
       : Promise.resolve(),
   ]);
 

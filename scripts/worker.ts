@@ -6,6 +6,7 @@ import { processChannelSync } from "@/lib/queue/processors/channel-sync";
 import { processReservationExpiry } from "@/lib/queue/processors/reservation-expiry";
 import { processRecurringExpenseRollover } from "@/lib/queue/processors/recurring-expenses";
 import { processMailboxPoll } from "@/lib/queue/processors/mailbox-poll";
+import { processWhatsAppDigest } from "@/lib/queue/processors/whatsapp-digest";
 
 /**
  * Consumer process for the queues defined in src/lib/queue/index.ts. The
@@ -45,7 +46,19 @@ const mailboxPollWorker = new Worker(
   { connection },
 );
 
-for (const worker of [channelSyncWorker, reservationExpiryWorker, recurringExpensesWorker, mailboxPollWorker]) {
+const whatsappDigestWorker = new Worker(
+  QUEUE_NAMES.whatsappDigest,
+  async () => processWhatsAppDigest(),
+  { connection },
+);
+
+for (const worker of [
+  channelSyncWorker,
+  reservationExpiryWorker,
+  recurringExpensesWorker,
+  mailboxPollWorker,
+  whatsappDigestWorker,
+]) {
   worker.on("completed", (job) => {
     console.log(`[worker] ${job.queueName}#${job.id} completed`);
   });
@@ -74,6 +87,14 @@ mailboxPollQueue
   .upsertJobScheduler("mailbox-poll", { pattern: "*/5 * * * *" }, { name: "poll" })
   .catch((err) => {
     console.error("[worker] failed to schedule mailbox poll:", err);
+  });
+
+/** The team's 9 PM plan for the next day on WhatsApp. Sends nothing until WhatsApp is connected. */
+const whatsappDigestQueue = new Queue(QUEUE_NAMES.whatsappDigest, { connection });
+whatsappDigestQueue
+  .upsertJobScheduler("daily-plan", { pattern: "0 21 * * *", tz: "Asia/Kolkata" }, { name: "digest" })
+  .catch((err) => {
+    console.error("[worker] failed to schedule the WhatsApp daily plan:", err);
   });
 
 console.log("[worker] listening on:", Object.values(QUEUE_NAMES).join(", "));

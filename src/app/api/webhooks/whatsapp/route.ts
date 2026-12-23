@@ -1,0 +1,113 @@
+import { NextResponse, after } from "next/server";
+import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { handleTeamMessage } from "@/lib/whatsapp/assistant";
+import { parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
+import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
+import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
+
+// The assistant may look things up a few times before it answers.
+export const maxDuration = 60;
+
+/**
+ * Meta's WhatsApp Cloud API webhook for the Lime Kraft team number.
+ *
+ * GET is Meta's one-time subscription check (hub.verify_token must equal
+ * WHATSAPP_VERIFY_TOKEN). POST carries incoming messages and delivery
+ * updates, signed with the app secret (WHATSAPP_APP_SECRET); unsigned or
+ * wrongly signed calls are refused, and with no secret set everything is.
+ *
+ * Only team members - site users with a WhatsApp team role and a saved
+ * phone - get an answer. Anyone else's message is stored and left alone.
+ */
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const expected = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (
+    expected &&
+    url.searchParams.get("hub.mode") === "subscribe" &&
+    url.searchParams.get("hub.verify_token") === expected
+  ) {
+    return new Response(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
+  }
+  return NextResponse.json({ error: "Verification failed." }, { status: 403 });
+}
+
+const STATUS_MAP: Record<string, string> = {
+  sent: "SENT",
+  delivered: "DELIVERED",
+  read: "READ",
+  failed: "FAILED",
+};
+
+export async function POST(request: Request) {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret) {
+    return NextResponse.json({ error: "WhatsApp webhook not configured." }, { status: 503 });
+  }
+  const raw = await request.text();
+  if (!verifyWhatsAppSignature(raw, request.headers.get("x-hub-signature-256"), secret)) {
+    return NextResponse.json({ error: "Bad signature." }, { status: 401 });
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+  const { messages, statuses } = parseWhatsAppWebhook(payload);
+
+  for (const update of statuses) {
+    const status = STATUS_MAP[update.status];
+    if (!status) continue;
+    await db.whatsAppMessage.updateMany({
+      where: { waMessageId: update.waMessageId },
+      data: { status, ...(update.error ? { error: update.error } : {}) },
+    });
+  }
+
+  for (const message of messages) {
+    const phone = normalizeWhatsAppPhone(message.from) ?? message.from;
+    const member = await findTeamMemberByPhone(phone);
+
+    try {
+      await db.whatsAppMessage.create({
+        data: {
+          waMessageId: message.waMessageId,
+          phone,
+          userId: member?.id ?? null,
+          direction: "INBOUND",
+          kind: message.type,
+          body: message.text ?? `[${message.type}]`,
+          status: "RECEIVED",
+          createdAt: message.timestamp,
+        },
+      });
+    } catch (error) {
+      // Meta re-sends a webhook it thinks we missed: answer each message once.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
+      throw error;
+    }
+
+    if (!member) {
+      console.info(`[whatsapp] message from ${maskPhone(phone)}, not on the team; not answered`);
+      continue;
+    }
+
+    const text = message.text;
+    // Reply after Meta has its 200, so a slow answer never makes Meta retry.
+    after(async () => {
+      try {
+        const reply = text
+          ? await handleTeamMessage(member, text)
+          : "I can only read text messages for now. Please type it out.";
+        await sendToTeamMember(member, reply, { windowOpen: true });
+      } catch (error) {
+        console.error("[whatsapp] answering a team message failed", error);
+      }
+    });
+  }
+
+  return NextResponse.json({ ok: true });
+}
