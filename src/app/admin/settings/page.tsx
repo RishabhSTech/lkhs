@@ -5,6 +5,7 @@ import { AdminPage, PageHeader } from "@/components/admin/page-header";
 import { UserManager } from "@/components/admin/user-manager";
 import { WhatsAppRegister } from "@/components/admin/whatsapp-register";
 import { WhatsAppSubscribe } from "@/components/admin/whatsapp-subscribe";
+import { WhatsAppCheck } from "@/components/admin/whatsapp-check";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
@@ -243,6 +244,10 @@ export default async function SettingsPage() {
               <h2 className="mt-5 text-sm font-semibold text-foreground">Incoming messages</h2>
               <div className="mt-2">
                 <WhatsAppSubscribe />
+              </div>
+              <h2 className="mt-5 text-sm font-semibold text-foreground">Check the bot</h2>
+              <div className="mt-2">
+                <WhatsAppCheck />
               </div>
             </section>
           )}

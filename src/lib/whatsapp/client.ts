@@ -159,6 +159,96 @@ export async function subscribeAppToWhatsAppAccount(): Promise<{ ok: true } | { 
   }
 }
 
+export type WhatsAppConnectionStatus = {
+  number: {
+    status?: string;
+    verifiedName?: string;
+    nameStatus?: string;
+    qualityRating?: string;
+    platformType?: string;
+  } | null;
+  numberError?: string;
+  subscribedApps: { id?: string; name?: string }[] | null;
+  subscribedAppsError?: string;
+};
+
+/**
+ * Reads back how Meta sees the team number and which apps get the account's
+ * webhooks. Read-only; nothing secret is returned.
+ */
+export async function getWhatsAppConnectionStatus(): Promise<WhatsAppConnectionStatus | { error: string }> {
+  const config = getWhatsAppConfig();
+  if (!config) return { error: "WhatsApp isn't set up on the site yet: the access key or phone number id is missing." };
+  const base = `https://graph.facebook.com/${config.graphVersion}`;
+  const headers = { Authorization: `Bearer ${config.token}` };
+  const result: WhatsAppConnectionStatus = { number: null, subscribedApps: null };
+
+  try {
+    const res = await fetch(
+      `${base}/${config.phoneNumberId}?fields=status,verified_name,name_status,quality_rating,platform_type`,
+      { headers, signal: AbortSignal.timeout(15_000) },
+    );
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> & {
+      error?: { message?: string; code?: number };
+    } | null;
+    if (!res.ok || data?.error) {
+      result.numberError = data?.error ? `${data.error.message ?? "Meta refused it"} (code ${data.error.code ?? res.status})` : `HTTP ${res.status}`;
+    } else {
+      result.number = {
+        status: data?.status as string | undefined,
+        verifiedName: data?.verified_name as string | undefined,
+        nameStatus: data?.name_status as string | undefined,
+        qualityRating: data?.quality_rating as string | undefined,
+        platformType: data?.platform_type as string | undefined,
+      };
+    }
+  } catch (error) {
+    result.numberError = error instanceof Error ? error.message : "The request to Meta failed.";
+  }
+
+  const accountId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim();
+  if (!accountId) {
+    result.subscribedAppsError = "WHATSAPP_BUSINESS_ACCOUNT_ID isn't set on the site.";
+    return result;
+  }
+  try {
+    const res = await fetch(`${base}/${accountId}/subscribed_apps`, { headers, signal: AbortSignal.timeout(15_000) });
+    const data = (await res.json().catch(() => null)) as {
+      data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[];
+      error?: { message?: string; code?: number };
+    } | null;
+    if (!res.ok || data?.error) {
+      result.subscribedAppsError = data?.error ? `${data.error.message ?? "Meta refused it"} (code ${data.error.code ?? res.status})` : `HTTP ${res.status}`;
+    } else {
+      result.subscribedApps = (data?.data ?? []).map((row) => ({
+        id: row.whatsapp_business_api_data?.id,
+        name: row.whatsapp_business_api_data?.name,
+      }));
+    }
+  } catch (error) {
+    result.subscribedAppsError = error instanceof Error ? error.message : "The request to Meta failed.";
+  }
+  return result;
+}
+
+/** Summarises a webhook body for the server log: what it carried, never who or what was said. */
+export function describeWhatsAppWebhook(payload: unknown): string {
+  const body = payload as {
+    object?: string;
+    entry?: { changes?: { field?: string; value?: { metadata?: { phone_number_id?: string }; messages?: unknown[]; statuses?: unknown[] } }[] }[];
+  } | null;
+  const parts: string[] = [];
+  for (const entry of body?.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      const v = change.value ?? {};
+      parts.push(
+        `${change.field ?? "?"}: ${v.messages?.length ?? 0} message(s), ${v.statuses?.length ?? 0} status(es) for number id ${v.metadata?.phone_number_id ?? "?"}`,
+      );
+    }
+  }
+  return `${body?.object ?? "unknown object"}; ${parts.join("; ") || "no changes"}`;
+}
+
 async function graphResult(res: Response): Promise<{ ok: true } | { ok: false; error: string }> {
   const data = (await res.json().catch(() => null)) as
     | { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } }

@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleTeamMessage } from "@/lib/whatsapp/assistant";
-import { parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
+import { describeWhatsAppWebhook, parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
 
@@ -47,6 +47,9 @@ export async function POST(request: Request) {
   }
   const raw = await request.text();
   if (!verifyWhatsAppSignature(raw, request.headers.get("x-hub-signature-256"), secret)) {
+    console.warn(
+      `[whatsapp] webhook refused: ${request.headers.get("x-hub-signature-256") ? "signature doesn't match the app secret" : "no signature"}`,
+    );
     return NextResponse.json({ error: "Bad signature." }, { status: 401 });
   }
 
@@ -56,6 +59,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
+  console.info(`[whatsapp] webhook received: ${describeWhatsAppWebhook(payload)}`);
   const { messages, statuses } = parseWhatsAppWebhook(payload);
 
   for (const update of statuses) {

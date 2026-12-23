@@ -1,0 +1,88 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+type Status = {
+  number: { status?: string; verifiedName?: string; nameStatus?: string; qualityRating?: string; platformType?: string } | null;
+  numberError?: string;
+  subscribedApps: { id?: string; name?: string }[] | null;
+  subscribedAppsError?: string;
+};
+
+/** Owner tools to see how Meta sees the bot, and to send yourself one test message. */
+export function WhatsAppCheck() {
+  const [busy, setBusy] = useState<"check" | "test" | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function check() {
+    setBusy("check");
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/integrations/whatsapp/status");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't reach Meta.");
+      setStatus(data as Status);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't reach Meta.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function test() {
+    setBusy("test");
+    setError(null);
+    setNote(null);
+    try {
+      const res = await fetch("/api/admin/integrations/whatsapp/test-message", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Meta refused it.");
+      setNote(data.status === "SENT" ? "Sent. It should arrive on your WhatsApp in a few seconds." : `Result: ${data.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Meta refused it.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={check} disabled={busy !== null}>
+          {busy === "check" && <Loader2 className="animate-spin" />}
+          Check connection
+        </Button>
+        <Button type="button" variant="outline" onClick={test} disabled={busy !== null}>
+          {busy === "test" && <Loader2 className="animate-spin" />}
+          Send me a test message
+        </Button>
+      </div>
+      {status && (
+        <ul className="space-y-1 text-xs text-muted-foreground">
+          <li>
+            Number:{" "}
+            {status.number
+              ? [status.number.verifiedName, status.number.status, status.number.platformType, status.number.nameStatus && `name ${status.number.nameStatus}`, status.number.qualityRating && `quality ${status.number.qualityRating}`]
+                  .filter(Boolean)
+                  .join(" · ")
+              : status.numberError}
+          </li>
+          <li>
+            Apps getting incoming messages:{" "}
+            {status.subscribedApps
+              ? status.subscribedApps.length
+                ? status.subscribedApps.map((a) => a.name ?? a.id).join(", ")
+                : "none"
+              : status.subscribedAppsError}
+          </li>
+        </ul>
+      )}
+      {note && <p className="text-xs text-foreground">{note}</p>}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}

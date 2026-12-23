@@ -128,3 +128,16 @@ describe("subscribeAppToWhatsAppAccount", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("describeWhatsAppWebhook", () => {
+  it("counts what a webhook carried without its contents", async () => {
+    const { describeWhatsAppWebhook } = await import("./client");
+    const summary = describeWhatsAppWebhook({
+      object: "whatsapp_business_account",
+      entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "42" }, messages: [{ from: "919999999999", text: { body: "secret plan" } }] } }] }],
+    });
+    expect(summary).toBe("whatsapp_business_account; messages: 1 message(s), 0 status(es) for number id 42");
+    expect(summary).not.toContain("secret");
+    expect(summary).not.toContain("9199");
+  });
+});
