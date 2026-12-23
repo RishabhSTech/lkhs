@@ -297,6 +297,8 @@ export type InboundWhatsAppMessage = {
   /** The words of a text message or the label of a tapped button; null for media. */
   text: string | null;
   timestamp: Date;
+  /** The sender's WhatsApp profile name, when Meta includes it. */
+  profileName?: string;
 };
 
 export type WhatsAppStatusUpdate = {
@@ -306,6 +308,7 @@ export type WhatsAppStatusUpdate = {
 };
 
 type WebhookValue = {
+  contacts?: { wa_id?: string; profile?: { name?: string } }[];
   messages?: {
     id?: string;
     from?: string;
@@ -345,12 +348,14 @@ export function parseWhatsAppWebhook(payload: unknown): {
           m.interactive?.list_reply?.title ??
           null;
         const seconds = Number(m.timestamp);
+        const profileName = value.contacts?.find((c) => c.wa_id === m.from)?.profile?.name?.trim();
         messages.push({
           waMessageId: m.id,
           from: m.from,
           type: m.type ?? "unknown",
           text: text?.trim() ? text.trim() : null,
           timestamp: Number.isFinite(seconds) ? new Date(seconds * 1000) : new Date(),
+          ...(profileName ? { profileName } : {}),
         });
       }
       for (const s of value.statuses ?? []) {
