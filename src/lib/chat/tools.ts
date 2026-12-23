@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { db } from "@/lib/db";
+import { findGuest } from "@/lib/guests/match";
 import { parseISODate } from "@/lib/dates";
 import { isPropertyAvailable } from "@/lib/booking/availability";
 import { quoteProperty } from "@/lib/pricing/quote";
@@ -238,11 +239,12 @@ async function createInquiry(input: {
   guestPhone?: string;
   summary: string;
 }) {
-  const guest = input.guestEmail
-    ? await db.guest.findFirst({ where: { email: input.guestEmail } })
-    : input.guestPhone
-      ? await db.guest.findFirst({ where: { phone: input.guestPhone } })
-      : null;
+  // A chat visitor's name alone isn't enough to tie them to a guest profile.
+  const guest = await findGuest(
+    db,
+    { email: input.guestEmail, phone: input.guestPhone },
+    { onConflict: "email", matchName: false },
+  );
 
   await db.message.create({
     data: {

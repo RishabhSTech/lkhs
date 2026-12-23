@@ -67,10 +67,9 @@ describe("upsertBookingFromEmail", () => {
     const reservations = await db.reservation.findMany({ where: { propertyId }, select: { guestId: true } });
     await db.reservation.deleteMany({ where: { propertyId } });
     await db.guest.deleteMany({ where: { id: { in: reservations.map((r) => r.guestId) } } });
-    // The double-booking test creates an Airbnb guest via upsertGuestForEmail
-    // before the reservation insert fails, so it's never attached to a
-    // reservation and would otherwise leak.
+    // Guests from bookings that failed or were deleted above.
     await db.guest.deleteMany({ where: { email: { startsWith: marker } } });
+    await db.guest.deleteMany({ where: { name: { startsWith: marker } } });
     await db.notification.deleteMany({ where: { body: { contains: marker } } });
     await db.property.delete({ where: { id: propertyId } });
   });
@@ -110,6 +109,30 @@ describe("upsertBookingFromEmail", () => {
     });
     expect(matching).toHaveLength(1);
     expect(matching[0].checkOut).toEqual(parseISODate("2032-02-14"));
+  });
+
+  it("files one guest for an OTA guest with no email or phone, however many emails arrive", async () => {
+    const name = `${marker} Airbnb Person`;
+    const noContact = { guestName: name, guestEmail: null, guestPhone: null };
+    const send = (id: string, overrides: Partial<ExtractedBookingInfo>) =>
+      upsertBookingFromEmail({
+        emailMessageId: `${marker}-${id}`,
+        envelope: envelope(),
+        source: "AIRBNB",
+        extraction: extraction({ ...noContact, ...overrides }),
+      });
+
+    await send("nc-1", { externalReservationId: `${marker}-nc-1`, checkIn: "2032-04-01", checkOut: "2032-04-03" });
+    // Airbnb's follow-up emails about the same stay.
+    await send("nc-2", { externalReservationId: `${marker}-nc-1`, checkIn: "2032-04-01", checkOut: "2032-04-03" });
+    await send("nc-3", { externalReservationId: `${marker}-nc-1`, checkIn: "2032-04-01", checkOut: "2032-04-03" });
+    // The same person books again later.
+    await send("nc-4", { externalReservationId: `${marker}-nc-2`, checkIn: "2032-05-01", checkOut: "2032-05-02" });
+
+    const guests = await db.guest.findMany({ where: { name } });
+    expect(guests).toHaveLength(1);
+    const bookings = await db.reservation.findMany({ where: { propertyId, source: "AIRBNB", guestId: guests[0].id } });
+    expect(bookings.map((b) => b.externalReservationId).sort()).toEqual([`${marker}-nc-1`, `${marker}-nc-2`]);
   });
 
   it("never silently overwrites a genuine double-booking", async () => {
