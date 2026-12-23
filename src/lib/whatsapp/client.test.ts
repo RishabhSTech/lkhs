@@ -93,3 +93,38 @@ describe("registerWhatsAppNumber", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("subscribeAppToWhatsAppAccount", () => {
+  it("refuses without the business account id, without calling Meta", async () => {
+    const { subscribeAppToWhatsAppAccount } = await import("./client");
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test-token");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
+    vi.stubEnv("WHATSAPP_BUSINESS_ACCOUNT_ID", "");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const result = await subscribeAppToWhatsAppAccount();
+    expect(result.ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it("posts to the account's subscribed_apps and reports Meta's answer", async () => {
+    const { subscribeAppToWhatsAppAccount } = await import("./client");
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test-token");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
+    vi.stubEnv("WHATSAPP_BUSINESS_ACCOUNT_ID", "999");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Bad token", code: 190 } }), { status: 400 }),
+      );
+    expect(await subscribeAppToWhatsAppAccount()).toEqual({ ok: true });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toMatch(/\/999\/subscribed_apps$/);
+    expect(init?.method).toBe("POST");
+    expect(await subscribeAppToWhatsAppAccount()).toEqual({ ok: false, error: "Bad token (code 190)" });
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+});
