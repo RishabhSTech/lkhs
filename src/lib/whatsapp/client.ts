@@ -114,6 +114,35 @@ async function post(body: Record<string, unknown>): Promise<WhatsAppSendResult> 
   }
 }
 
+/**
+ * Registers the bot's number for the Cloud API with the 6-digit PIN the
+ * owner picks (it also becomes the number's two-step verification PIN).
+ * Needed once, before the number can send. The PIN is never logged.
+ */
+export async function registerWhatsAppNumber(pin: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const config = getWhatsAppConfig();
+  if (!config) return { ok: false, error: "WhatsApp isn't set up on the site yet: the access key or phone number id is missing." };
+  if (!/^\d{6}$/.test(pin)) return { ok: false, error: "The PIN must be exactly 6 digits." };
+  try {
+    const res = await fetch(`https://graph.facebook.com/${config.graphVersion}/${config.phoneNumberId}/register`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } }
+      | null;
+    if (!res.ok || data?.success === false) {
+      const e = data?.error;
+      return { ok: false, error: e ? `${e.error_user_msg ?? e.message ?? "Meta refused it"} (code ${e.code ?? res.status})` : `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The request to Meta failed." };
+  }
+}
+
 /** Free-form text. Only delivered inside the 24 hours after the person last wrote. */
 export function sendWhatsAppText(to: string, body: string) {
   return post({ to, type: "text", text: { preview_url: false, body } });

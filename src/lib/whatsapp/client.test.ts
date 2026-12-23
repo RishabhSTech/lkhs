@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { flattenTemplateParam, parseWhatsAppWebhook, splitForWhatsApp, verifyWhatsAppSignature } from "./client";
 
 describe("verifyWhatsAppSignature", () => {
@@ -69,5 +69,27 @@ describe("splitForWhatsApp", () => {
     const parts = splitForWhatsApp(["a".repeat(6), "b".repeat(6), "c".repeat(6)].join("\n"), 13);
     expect(parts).toEqual(["aaaaaa\nbbbbbb", "cccccc"]);
     expect(splitForWhatsApp("z".repeat(25), 10)).toEqual(["z".repeat(10), "z".repeat(10), "z".repeat(5)]);
+  });
+});
+
+describe("registerWhatsAppNumber", () => {
+  it("refuses before WhatsApp is set up, without calling Meta", async () => {
+    const { registerWhatsAppNumber } = await import("./client");
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "");
+    const result = await registerWhatsAppNumber("123456");
+    expect(result.ok).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses a PIN that isn't 6 digits", async () => {
+    const { registerWhatsAppNumber } = await import("./client");
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test-token");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await registerWhatsAppNumber("12345")).toEqual({ ok: false, error: "The PIN must be exactly 6 digits." });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
   });
 });

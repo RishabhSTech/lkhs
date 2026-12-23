@@ -3,6 +3,7 @@ import { WHATSAPP_IS_LIVE } from "@/lib/whatsapp/client";
 import { ArrowRight } from "lucide-react";
 import { AdminPage, PageHeader } from "@/components/admin/page-header";
 import { UserManager } from "@/components/admin/user-manager";
+import { WhatsAppRegister } from "@/components/admin/whatsapp-register";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
@@ -231,6 +232,15 @@ export default async function SettingsPage() {
               ))}
             </ul>
           </section>
+
+          {WHATSAPP_IS_LIVE && isSuperAdmin && (
+            <section className="soft-card p-5">
+              <h2 className="text-sm font-semibold text-foreground">Register the WhatsApp number</h2>
+              <div className="mt-2">
+                <WhatsAppRegister />
+              </div>
+            </section>
+          )}
         </TabsContent>
 
         <TabsContent value="audit" className="mt-5">
