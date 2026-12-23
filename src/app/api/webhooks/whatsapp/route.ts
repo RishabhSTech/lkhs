@@ -2,6 +2,7 @@ import { NextResponse, after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleTeamMessage } from "@/lib/whatsapp/assistant";
+import { handleGuestMessage } from "@/lib/whatsapp/guest";
 import { describeWhatsAppWebhook, parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
@@ -17,8 +18,10 @@ export const maxDuration = 60;
  * updates, signed with the app secret (WHATSAPP_APP_SECRET); unsigned or
  * wrongly signed calls are refused, and with no secret set everything is.
  *
- * Only team members - site users with a WhatsApp team role and a saved
- * phone - get an answer. Anyone else's message is stored and left alone.
+ * Team members - site users with a WhatsApp team role and a saved phone -
+ * get the assistant. Anyone else (guests who still have the old business
+ * number) gets one fixed holding reply a day, and their message is passed to
+ * the team; the assistant never answers them.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -95,7 +98,15 @@ export async function POST(request: Request) {
     }
 
     if (!member) {
-      console.info(`[whatsapp] message from ${maskPhone(phone)}, not on the team; not answered`);
+      console.info(`[whatsapp] message from ${maskPhone(phone)}, not on the team; holding reply and passed to the team`);
+      const guest = { phone, text: message.text, type: message.type, profileName: message.profileName };
+      after(async () => {
+        try {
+          await handleGuestMessage(guest);
+        } catch (error) {
+          console.error("[whatsapp] handling a guest message failed", error);
+        }
+      });
       continue;
     }
 

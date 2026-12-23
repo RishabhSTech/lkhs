@@ -3,7 +3,7 @@ import { addDays, parseISODate, toISODate } from "@/lib/dates";
 import { stayBalance } from "@/lib/booking/balance";
 import { operatingProperty } from "@/lib/property/back-office";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
-import { getWhatsAppTeam, sendToTeamMember, sendToWhatsAppTeam } from "@/lib/whatsapp/team";
+import { getWhatsAppTeam, sendToTeamMember, sendToWhatsAppTeam, type WhatsAppTeamMember } from "@/lib/whatsapp/team";
 import { digestRecipients, formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -63,13 +63,24 @@ export async function sendDailyDigest() {
     await sendToWhatsAppTeam(text);
     return;
   }
-  const team = await getWhatsAppTeam();
-  const members = team.filter((m) => to.emails.includes(m.email) || to.phones.includes(m.phone));
-  const missing = to.emails.length + to.phones.length - members.length;
-  if (missing > 0) {
-    console.warn(`[whatsapp] digest: ${missing} of WHATSAPP_DIGEST_TO is not a team member with a phone, skipped`);
-  }
+  const members = await getDigestMembers();
   for (const member of members) {
     await sendToTeamMember(member, text).catch((error) => console.error("[whatsapp] digest send failed", error));
   }
+}
+
+/**
+ * The team members named in WHATSAPP_DIGEST_TO (the 9 PM plan's people),
+ * or the whole WhatsApp team when it's empty. Guest messages go to them too.
+ */
+export async function getDigestMembers(): Promise<WhatsAppTeamMember[]> {
+  const team = await getWhatsAppTeam();
+  const to = digestRecipients();
+  if (!to) return team;
+  const members = team.filter((m) => to.emails.includes(m.email) || to.phones.includes(m.phone));
+  const missing = to.emails.length + to.phones.length - members.length;
+  if (missing > 0) {
+    console.warn(`[whatsapp] ${missing} of WHATSAPP_DIGEST_TO is not a team member with a phone, skipped`);
+  }
+  return members;
 }

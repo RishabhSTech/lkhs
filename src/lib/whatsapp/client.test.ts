@@ -141,3 +141,16 @@ describe("describeWhatsAppWebhook", () => {
     expect(summary).not.toContain("9199");
   });
 });
+
+describe("parseWhatsAppWebhook profile names", () => {
+  it("picks up the sender's profile name", async () => {
+    const { parseWhatsAppWebhook } = await import("./client");
+    const { messages } = parseWhatsAppWebhook({
+      entry: [{ changes: [{ field: "messages", value: {
+        contacts: [{ wa_id: "919876543210", profile: { name: "Asha" } }],
+        messages: [{ id: "wamid.1", from: "919876543210", type: "text", timestamp: "1798000000", text: { body: "Hi" } }],
+      } }] }],
+    });
+    expect(messages[0].profileName).toBe("Asha");
+  });
+});
