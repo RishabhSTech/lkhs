@@ -24,10 +24,10 @@ export function firstName(name: string): string {
 
 /** What the host pastes into the booking site's chat. */
 export function guestInviteText(args: { guestName: string; link: string }): string {
-  return `Hi ${firstName(args.guestName)}, thank you for booking with Lime Kraft Stays! To receive your check-in details and reach our team easily during your stay, please say hello to us on WhatsApp here: ${args.link}`;
+  return `Hi ${firstName(args.guestName)}! 👋 Thank you for booking with Lime Kraft Stays, we're so happy to be hosting you. 🏡 To get your check-in details and reach our team easily during your stay, say hello to us on WhatsApp here: ${args.link}`;
 }
 
 /** The reply when a guest's message names their booking. */
 export function linkedReply(args: { guestName: string; home: string; code: string }): string {
-  return `Thank you, ${firstName(args.guestName)}, and welcome to Lime Kraft Stays! This chat is now connected to your booking ${args.code} at ${args.home}. We'll share your check-in details here, and you can reach us on this number any time during your stay. We look forward to hosting you!`;
+  return `Thank you, ${firstName(args.guestName)}, and a very warm welcome to Lime Kraft Stays! 🎉 This chat is now connected to your booking ${args.code} at ${args.home}. We'll send your check-in details right here, and you can message us on this number any time during your stay. We're looking forward to hosting you! 😊`;
 }

@@ -51,9 +51,9 @@ export function moneyLine(b: StayBalance | undefined): string {
 }
 
 export function formatDailyDigest(data: DigestData): string {
-  const lines = [`*Lime Kraft Stays plan for ${dayLabel(data.day, true)}*`, ""];
+  const lines = [`🌙 *Lime Kraft Stays plan for ${dayLabel(data.day, true)}*`, ""];
 
-  lines.push(data.checkIns.length ? `*Check-ins (${data.checkIns.length})*, from 2 PM:` : "No check-ins.");
+  lines.push(data.checkIns.length ? `🛬 *Check-ins (${data.checkIns.length})*, from 2 PM:` : "🛬 No check-ins.");
   for (const s of data.checkIns) {
     lines.push(
       `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
@@ -65,13 +65,13 @@ export function formatDailyDigest(data: DigestData): string {
   }
 
   const toCollect = data.checkIns.reduce((sum, s) => sum + (s.balance && !s.balance.paidOnline ? s.balance.toCollect : 0), 0);
-  if (toCollect > 0) lines.push(`To collect in all: *${formatINR(toCollect)}*`);
+  if (toCollect > 0) lines.push(`💰 To collect in all: *${formatINR(toCollect)}*`);
 
   lines.push("");
-  lines.push(data.checkOuts.length ? `*Check-outs (${data.checkOuts.length})*:` : "No check-outs.");
+  lines.push(data.checkOuts.length ? `🧳 *Check-outs (${data.checkOuts.length})*:` : "🧳 No check-outs.");
   for (const s of data.checkOuts) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
 
-  lines.push("", "Reply here to ask about a booking, add one, or record a payment.");
+  lines.push("", "Have a good night, team! 🙌 Reply here to ask about a booking, add one, or record a payment.");
   return lines.join("\n");
 }
 
@@ -95,9 +95,9 @@ export type MorningData = {
 
 /** The 8 AM message for the admins: who arrives, who stays on and who leaves today. */
 export function formatMorningSummary(data: MorningData): string {
-  const lines = [`*Lime Kraft Stays today, ${dayLabel(data.day, true)}*`, ""];
+  const lines = [`☀️ *Good morning! Lime Kraft Stays today, ${dayLabel(data.day, true)}*`, ""];
 
-  lines.push(data.arriving.length ? `*Arriving (${data.arriving.length})*, from 2 PM:` : "Nobody arriving.");
+  lines.push(data.arriving.length ? `🛬 *Arriving (${data.arriving.length})*, from 2 PM:` : "🛬 Nobody arriving.");
   for (const s of data.arriving) {
     lines.push(
       `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
@@ -109,16 +109,16 @@ export function formatMorningSummary(data: MorningData): string {
   }
 
   lines.push("");
-  lines.push(data.staying.length ? `*Staying on (${data.staying.length})*:` : "Nobody staying on.");
+  lines.push(data.staying.length ? `🛏️ *Staying on (${data.staying.length})*:` : "🛏️ Nobody staying on.");
   for (const s of data.staying) {
     lines.push(`- ${s.home}: ${s.guest}, night ${s.night} of ${s.nights}, leaves ${dayLabel(s.checkOut)} (${s.code})`);
   }
 
   lines.push("");
-  lines.push(data.leaving.length ? `*Checking out (${data.leaving.length})*:` : "Nobody checking out.");
+  lines.push(data.leaving.length ? `🧳 *Checking out (${data.leaving.length})*:` : "🧳 Nobody checking out.");
   for (const s of data.leaving) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
 
-  lines.push("", "Reply here to ask about a booking or record a payment.");
+  lines.push("", "Have a great day, team! 🙌 Reply here to ask about a booking or record a payment.");
   return lines.join("\n");
 }
 

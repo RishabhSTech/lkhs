@@ -25,7 +25,9 @@ import { SOURCE_LABELS, STATUS_LABELS, sourceBadgeClass, statusBadgeClass } from
 import { addMonths, todayUTC } from "@/lib/dates";
 import { formatDateRange, formatINR, formatINRCompact } from "@/lib/format";
 import { requireAdminPage, inScope } from "@/lib/auth/guards";
-import { OFFICE_ROLES } from "@/lib/auth/roles";
+import { OFFICE_ROLES, SETTINGS_ROLES } from "@/lib/auth/roles";
+import { GuestDetailsEditor } from "@/components/admin/guest-details-editor";
+import { GUEST_DETAIL_KINDS } from "@/lib/property/guest-details";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +35,8 @@ export default async function AdminPropertyPage({
   params,
 }: PageProps<"/admin/properties/[id]">) {
   const { id } = await params;
-  const { scope } = await requireAdminPage(OFFICE_ROLES);
+  const { scope, user } = await requireAdminPage(OFFICE_ROLES);
+  const canEditGuestDetails = SETTINGS_ROLES.includes(user.role);
   if (!inScope(scope, id)) notFound();
 
   const today = todayUTC();
@@ -73,6 +76,18 @@ export default async function AdminPropertyPage({
     },
   });
   if (!property) notFound();
+
+  // Only the owner and admins see these, since the Wi-Fi password and house code are among them.
+  const guestDetails = canEditGuestDetails
+    ? Object.fromEntries(
+        (
+          await db.propertyGuestMessage.findMany({
+            where: { propertyId: property.id, kind: { in: GUEST_DETAIL_KINDS } },
+            select: { kind: true, body: true },
+          })
+        ).map((r) => [r.kind, r.body]),
+      )
+    : {};
 
   const pl = buildPL(property.transactions);
 
@@ -181,7 +196,7 @@ export default async function AdminPropertyPage({
       </div>
 
       <Tabs defaultValue="overview" className="mt-6">
-        <TabsList className="w-full max-w-3xl">
+        <TabsList className="w-full max-w-4xl">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="listing">Listing</TabsTrigger>
           <TabsTrigger value="rooms">Rooms</TabsTrigger>
@@ -190,6 +205,7 @@ export default async function AdminPropertyPage({
           <TabsTrigger value="reviews">Reviews</TabsTrigger>
           <TabsTrigger value="bookings">Bookings</TabsTrigger>
           <TabsTrigger value="ops">Operations</TabsTrigger>
+          {canEditGuestDetails && <TabsTrigger value="guest-whatsapp">Guest WhatsApp</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="overview" className="mt-5 space-y-5">
@@ -387,6 +403,17 @@ export default async function AdminPropertyPage({
             </ul>
           </Card>
         </TabsContent>
+
+        {canEditGuestDetails && (
+          <TabsContent value="guest-whatsapp" className="mt-5">
+            <Card
+              title="Guest WhatsApp details"
+              description="Filled into the automatic WhatsApp messages for this home's guests. The Wi-Fi password and house code go only into the check-in message, and only the owner and admins can see them here."
+            >
+              <GuestDetailsEditor propertyId={property.id} initial={guestDetails} />
+            </Card>
+          </TabsContent>
+        )}
 
         <TabsContent value="ops" className="mt-5 space-y-5">
           <Card title="Cleaning queue">

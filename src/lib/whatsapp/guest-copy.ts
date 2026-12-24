@@ -72,29 +72,92 @@ export function choiceTitle(id: string): string {
 
 export const GUEST_COPY = {
   cleaningAsk: (name: string) =>
-    `Of course, ${firstName(name)}! We'd be happy to arrange cleaning for you. Which time suits you best today?`,
+    `Of course, ${firstName(name)}! 🧹 We'd be happy to freshen things up for you. Which time suits you best today?`,
   cleaningDone: (slot: string) =>
-    `Wonderful, we've noted cleaning for ${slot}. Our housekeeping team will be with you then. Thank you for letting us know!`,
-  somethingAsk: () => "We're happy to help! What can we bring you?",
+    `Perfect, it's all set! ✅ We've booked cleaning for ${slot} today, and our housekeeping team will be with you then. Thank you for letting us know. 😊`,
+  somethingAsk: () => "We'd love to help! 🛍️ What can we bring you?",
   somethingDone: (item: string) =>
-    `Thank you! We've let your host know you'd like ${item.toLowerCase()}, and they'll bring it over shortly.`,
+    `Done! ✅ We've asked your host to bring ${item.toLowerCase()}, and they'll be with you shortly. 😊`,
   somethingElse: () =>
-    "Of course! Please type what you need here, and we'll pass it straight to your host.",
-  helpAsk: () => "We're sorry for the trouble. What can we help you with?",
+    "Of course! ✍️ Just type what you need here, and we'll pass it straight to your host.",
+  helpAsk: () => "We're so sorry for the trouble! 🙏 Tell us what's wrong, and we'll sort it out as quickly as we can.",
   helpDone: (topic: string, hostContact: string | null) =>
-    `Thank you for letting us know about the ${topic.toLowerCase()}. We've told your host, and they'll get in touch with you very shortly.${
-      hostContact ? ` If it's urgent, please call them directly: ${hostContact}.` : ""
+    `Thank you for letting us know about the ${/^(Wi-Fi|AC)/.test(topic) ? topic : topic.toLowerCase()}. 🛠️ Your host has been told and will get in touch with you very shortly.${
+      hostContact ? ` If it's urgent, please call them directly: ${hostContact} 📞` : ""
     }`,
   extend: () =>
-    "We'd love to have you stay longer! We've asked your host to check availability and the price for extra nights, and they'll get back to you shortly.",
+    "We'd love to have you stay longer! 🥰 We've asked your host to check availability and the price for extra nights, and they'll get back to you shortly.",
   tips: (tips: string | null) =>
     tips
-      ? `Here are a few favourites from our team:\n\n${tips}\n\nEnjoy exploring!`
-      : "Our host would love to share some local favourites with you. We've let them know, and they'll message you shortly.",
+      ? `Here are a few local favourites from our team 🗺️\n\n${tips}\n\nEnjoy exploring! ✨`
+      : "Our host would love to share some local favourites with you! 🗺️ We've let them know, and they'll message you shortly.",
   onTime: (name: string) =>
-    `Thank you, ${firstName(name)}! It's been a pleasure hosting you. We wish you a safe and comfortable journey, and we hope to welcome you back soon.`,
+    `Thank you, ${firstName(name)}! 🙏 It's been a real pleasure hosting you. Wishing you a safe and comfortable journey home, and we hope to welcome you back to Lime Kraft Stays very soon. 💚`,
   moreTime: () =>
-    "Thank you for letting us know! We've asked your host about a later check-out, and they'll confirm with you shortly.",
+    "Thanks for letting us know! ⏰ We've asked your host about a later check-out, and they'll confirm with you shortly.",
+};
+
+/**
+ * The words the four journey templates should have in WhatsApp Manager. Meta
+ * holds the live words; these are what gets submitted next, and the preview
+ * page shows them beside what Meta has now. Blanks ({{1}}...) appear in
+ * order. Buttons stay plain words so a tap still matches its reply.
+ */
+export type TemplateDraft = { body: string; footer?: string; buttons?: string[] };
+
+const FOOTER = "Lime Kraft Stays · Your home away from home";
+
+export const TEMPLATE_DRAFTS: Record<JourneyStep, TemplateDraft> = {
+  BOOKING_CONFIRMED: {
+    body: [
+      "Hi {{1}}! 🎉 Your stay at {{2}} is confirmed, and the whole Lime Kraft Stays team can't wait to welcome you.",
+      "",
+      "📅 Arriving: {{3}}, check-in from 2 PM",
+      "📅 Leaving: {{4}}",
+      "👥 Guests: {{5}}",
+      "🔖 Booking reference: {{6}}",
+      "🕙 Check-out time: {{7}}",
+      "",
+      "On the morning you arrive, we'll send your directions, Wi-Fi and entry details right here. If there's anything we can arrange before then, just reply to this message. We're always happy to help! 😊",
+    ].join("\n"),
+    footer: FOOTER,
+  },
+  CHECKIN_DETAILS: {
+    body: [
+      "Welcome, {{1}}! 🏡 Today's the day, and {{2}} is getting ready for you.",
+      "",
+      "Here's everything you need for a smooth arrival:",
+      "",
+      "📍 Location: {{3}}",
+      "🕑 Check-in: from 2 PM",
+      "📶 Wi-Fi name: {{4}}",
+      "🔐 Wi-Fi password: {{5}}",
+      "🔑 House code: {{6}}",
+      "🤝 Your host: {{7}}",
+      "💡 Good to know: {{8}}",
+      "",
+      "Need a hand finding us, or anything else at all? Message us here any time and we'll take care of it right away. Have a wonderful stay! ✨",
+    ].join("\n"),
+    footer: FOOTER,
+  },
+  SETTLED_IN: {
+    body: [
+      "Hi {{1}}, welcome home! 🌿 We hope you're settling in beautifully at {{2}}.",
+      "",
+      "Whatever you need during your stay, we're just a tap away. Choose an option below and our team will take care of it for you. 💚",
+    ].join("\n"),
+    footer: FOOTER,
+    buttons: [MENU.CLEANING, MENU.SOMETHING, MENU.HELP, MENU.EXTEND, MENU.TIPS],
+  },
+  CHECKOUT_REMINDER: {
+    body: [
+      "Hi {{1}}! 🌅 We hope {{2}} has been everything you wished for.",
+      "",
+      "Just a gentle reminder that check-out is tomorrow by {{3}}. Will you be leaving on time, or would you like a little extra time? Tap below and we'll do our very best to help. 🙏",
+    ].join("\n"),
+    footer: FOOTER,
+    buttons: [MENU.ON_TIME, MENU.MORE_TIME],
+  },
 };
 
 /** Words for buttons and lists sent inside a guest's open chat. */

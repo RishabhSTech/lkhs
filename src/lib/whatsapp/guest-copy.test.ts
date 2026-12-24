@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GUEST_COPY, readGuestChoice } from "@/lib/whatsapp/guest-copy";
+import { GUEST_COPY, TEMPLATE_DRAFTS, readGuestChoice } from "@/lib/whatsapp/guest-copy";
 
 describe("readGuestChoice", () => {
   it("reads template buttons by their words", () => {
@@ -21,5 +21,19 @@ describe("GUEST_COPY", () => {
   it("adds the host's number to help replies only when saved", () => {
     expect(GUEST_COPY.helpDone("Wi-Fi", null)).not.toContain("call them");
     expect(GUEST_COPY.helpDone("Wi-Fi", "Priya, +91 90000 00000")).toContain("call them directly: Priya");
+  });
+});
+
+describe("TEMPLATE_DRAFTS", () => {
+  it("meet Meta's rules for templates", () => {
+    for (const draft of Object.values(TEMPLATE_DRAFTS)) {
+      const blanks = [...draft.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+      expect(blanks).toEqual(blanks.map((_, i) => i + 1));
+      expect(draft.body.trim().startsWith("{{")).toBe(false);
+      expect(draft.body.trim().endsWith("}}")).toBe(false);
+      expect(draft.body.length).toBeLessThanOrEqual(1024);
+      expect((draft.footer ?? "").length).toBeLessThanOrEqual(60);
+      for (const b of draft.buttons ?? []) expect(b.length).toBeLessThanOrEqual(25);
+    }
   });
 });

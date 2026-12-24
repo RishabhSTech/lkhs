@@ -20,7 +20,7 @@ describe("invite and reply", () => {
   });
   it("uses the guest's first name", () => {
     expect(firstName("Nilay Priyadarshi")).toBe("Nilay");
-    expect(guestInviteText({ guestName: "Nilay Priyadarshi", link: "L" })).toContain("Hi Nilay,");
+    expect(guestInviteText({ guestName: "Nilay Priyadarshi", link: "L" })).toContain("Hi Nilay!");
     expect(linkedReply({ guestName: "Shorya", home: "The Gather Villa", code: "LK-1" })).toContain("booking LK-1 at The Gather Villa");
   });
 });

@@ -38,7 +38,7 @@ describe("formatDailyDigest", () => {
       ],
       checkOuts: [{ home: "Wow Villa 4BHK", guest: "Neha", code: "LK-3", source: "Direct", nights: 3, guests: 6 }],
     });
-    expect(text.split("\n")[0]).toBe("*Lime Kraft Stays plan for Thu 24 Dec*");
+    expect(text.split("\n")[0]).toBe("🌙 *Lime Kraft Stays plan for Thu 24 Dec*");
     expect(text).toContain("- Blue House 2BHK: Asha, 4 guests, 2 nights (LK-1, Direct)");
     expect(text).toContain("*collect ₹7,000*");
     expect(text).toContain("To collect in all: *₹7,000*");
@@ -84,7 +84,7 @@ describe("formatMorningSummary", () => {
       staying: [{ home: "Blue House", guest: "Nilay", code: "LK-B", night: 2, nights: 10, checkOut: "2027-01-02" }],
       leaving: [{ home: "The Gather Villa", guest: "Raahil", code: "LK-C", source: "Booking.com", nights: 1, guests: 1, checkOutBy: "11:00 am" }],
     });
-    expect(text).toContain("*Lime Kraft Stays today, Thu 24 Dec*");
+    expect(text).toContain("☀️ *Good morning! Lime Kraft Stays today, Thu 24 Dec*");
     expect(text).toContain("*Arriving (1)*");
     expect(text).toContain("Blue House: Nilay, night 2 of 10, leaves 2 Jan (LK-B)");
     expect(text).toContain("The Gather Villa: Raahil (LK-C), by 11 AM");
