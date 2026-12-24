@@ -204,7 +204,6 @@ export const TEMPLATE_DRAFTS: Record<JourneyStep, TemplateDraft> = {
       "",
       "Before you leave, we kindly request you to:",
       "• Switch off all lights and ACs",
-      "• Wash the used utensils",
       "• Collect all your personal belongings",
       "• Return the keys as your host explained",
       "• Make sure the main door is properly locked",
