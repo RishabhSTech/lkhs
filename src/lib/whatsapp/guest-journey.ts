@@ -12,7 +12,7 @@ import { operatingProperty } from "@/lib/property/back-office";
 
 const MAX_ATTEMPTS = 3;
 
-const CHECK_IN_PIECES = ["LOCATION", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW"] as const;
+const CHECK_IN_PIECES = ["CHECK_IN", "LOCATION", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW"] as const;
 type Saved = Partial<Record<(typeof CHECK_IN_PIECES)[number], string>>;
 
 /** The home's saved pieces for the check-in message. */
@@ -143,6 +143,7 @@ async function paramsFor(step: JourneyStep, b: JourneyBooking, blanks?: number):
     checkout: shortTime(b.property.checkOutBy),
     mapLink: mapLink({ latitude: b.property.latitude, longitude: b.property.longitude, address: `${b.property.addressLine}, ${b.property.city}` }),
     location: saved.LOCATION,
+    checkInSteps: saved.CHECK_IN,
     wifi: saved.WIFI,
     wifiName: saved.WIFI_NAME,
     wifiPassword: saved.WIFI_PASSWORD,

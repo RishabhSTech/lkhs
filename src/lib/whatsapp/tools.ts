@@ -26,7 +26,7 @@ const SOURCES = ["DIRECT", "AIRBNB", "BOOKING_COM", "AGODA", "OTHER"] as const;
 export const PENDING_ACTION_MINUTES = 30;
 const MESSAGE_KINDS = ["CHECK_IN", "CHECK_OUT", "HOUSE_RULES", "LOCATION", "WIFI", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const satisfies readonly PropertyGuestMessageKind[];
 export const MESSAGE_KIND_LABELS: Record<PropertyGuestMessageKind, string> = {
-  CHECK_IN: "check-in message",
+  CHECK_IN: "check-in instructions",
   CHECK_OUT: "check-out message",
   HOUSE_RULES: "house rules",
   LOCATION: "location link",

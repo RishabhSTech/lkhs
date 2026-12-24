@@ -9,11 +9,12 @@ import { mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName, whatsappStartLink } from "@/lib/whatsapp/guest-link";
 import { buildGuestPreviews, buildTeamPreviews, type MessagePreview, type PreviewSample } from "@/lib/whatsapp/preview-format";
 
-const PIECES = ["LOCATION", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const;
+const PIECES = ["LOCATION", "CHECK_IN", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const;
 type Piece = (typeof PIECES)[number];
 
 export const PIECE_LABELS: Record<Piece, string> = {
   LOCATION: "Google Maps location",
+  CHECK_IN: "How to check in",
   WIFI: "Wi-Fi note (older one-line version)",
   WIFI_NAME: "Wi-Fi name",
   WIFI_PASSWORD: "Wi-Fi password",
@@ -76,6 +77,7 @@ async function loadSample(homeId?: string | null) {
       ? mapLink({ latitude: home.latitude, longitude: home.longitude, address: `${home.addressLine}, ${home.city}` })
       : "https://maps.google.com/",
     location: piece("LOCATION"),
+    checkInSteps: piece("CHECK_IN"),
     wifi: piece("WIFI"),
     wifiName: piece("WIFI_NAME"),
     wifiPassword: piece("WIFI_PASSWORD"),
