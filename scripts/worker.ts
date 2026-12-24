@@ -6,7 +6,7 @@ import { processChannelSync } from "@/lib/queue/processors/channel-sync";
 import { processReservationExpiry } from "@/lib/queue/processors/reservation-expiry";
 import { processRecurringExpenseRollover } from "@/lib/queue/processors/recurring-expenses";
 import { processMailboxPoll } from "@/lib/queue/processors/mailbox-poll";
-import { processWhatsAppDigest } from "@/lib/queue/processors/whatsapp-digest";
+import { processMorningSummary, processWhatsAppDigest } from "@/lib/queue/processors/whatsapp-digest";
 
 /**
  * Consumer process for the queues defined in src/lib/queue/index.ts. The
@@ -48,7 +48,7 @@ const mailboxPollWorker = new Worker(
 
 const whatsappDigestWorker = new Worker(
   QUEUE_NAMES.whatsappDigest,
-  async () => processWhatsAppDigest(),
+  async (job) => (job.name === "morning" ? processMorningSummary() : processWhatsAppDigest()),
   { connection },
 );
 
@@ -96,6 +96,12 @@ whatsappDigestQueue
   .catch((err) => {
     console.error("[worker] failed to schedule the WhatsApp daily plan:", err);
   });
+/** The admins' 8 AM summary of today's arrivals, guests staying on and check-outs. */
+whatsappDigestQueue
+  .upsertJobScheduler("morning-summary", { pattern: "0 8 * * *", tz: "Asia/Kolkata" }, { name: "morning" })
+  .catch((err) => {
+    console.error("[worker] failed to schedule the WhatsApp morning summary:", err);
+  });
 
 console.log("[worker] listening on:", Object.values(QUEUE_NAMES).join(", "));
 
@@ -105,6 +111,7 @@ process.on("SIGTERM", async () => {
     reservationExpiryWorker.close(),
     recurringExpensesWorker.close(),
     mailboxPollWorker.close(),
+    whatsappDigestWorker.close(),
   ]);
   process.exit(0);
 });

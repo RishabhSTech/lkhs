@@ -4,7 +4,15 @@ import { stayBalance } from "@/lib/booking/balance";
 import { operatingProperty } from "@/lib/property/back-office";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
 import { getWhatsAppTeam, sendToTeamMember, sendToWhatsAppTeam, type WhatsAppTeamMember } from "@/lib/whatsapp/team";
-import { digestRecipients, formatDailyDigest, shortHomeName, type DigestData, type DigestStay } from "@/lib/whatsapp/digest-format";
+import {
+  digestRecipients,
+  formatDailyDigest,
+  formatMorningSummary,
+  shortHomeName,
+  type DigestData,
+  type DigestStay,
+  type MorningData,
+} from "@/lib/whatsapp/digest-format";
 
 const SOURCE_LABELS: Record<string, string> = {
   DIRECT: "Direct",
@@ -26,7 +34,7 @@ export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
     total: true,
     advancePaid: true,
     guest: { select: { name: true } },
-    property: { select: { name: true } },
+    property: { select: { name: true, checkOutBy: true } },
     reservationGuests: { select: { idNumber: true } },
   } as const;
 
@@ -45,6 +53,7 @@ export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
     guests: r.adults + r.children,
     idsMissing: r.reservationGuests.filter((g) => !g.idNumber).length,
     balance: withMoney ? stayBalance(r) : undefined,
+    checkOutBy: r.property.checkOutBy,
   });
 
   return {
@@ -83,4 +92,52 @@ export async function getDigestMembers(): Promise<WhatsAppTeamMember[]> {
     console.warn(`[whatsapp] ${missing} of WHATSAPP_DIGEST_TO is not a team member with a phone, skipped`);
   }
   return members;
+}
+
+/** Today's arrivals (with money to collect), guests staying on, and check-outs. */
+export async function buildMorningSummary(dayIso: string): Promise<MorningData> {
+  const plan = await buildDailyDigest(dayIso);
+  const day = parseISODate(dayIso);
+  const stayingOn = await db.reservation.findMany({
+    where: {
+      checkIn: { lt: day },
+      checkOut: { gt: day },
+      status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] },
+      property: operatingProperty,
+    },
+    select: { code: true, nights: true, checkIn: true, checkOut: true, guest: { select: { name: true } }, property: { select: { name: true } } },
+    orderBy: { checkOut: "asc" },
+  });
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  return {
+    day: dayIso,
+    arriving: plan.checkIns,
+    leaving: plan.checkOuts,
+    staying: stayingOn.map((r) => ({
+      home: shortHomeName(r.property.name),
+      guest: r.guest.name,
+      code: r.code,
+      night: Math.round((day.getTime() - r.checkIn.getTime()) / DAY_MS) + 1,
+      nights: r.nights,
+      checkOut: toISODate(r.checkOut),
+    })),
+  };
+}
+
+/** The 9 PM plan's people plus the owners: who gets the 8 AM summary. */
+export async function getSummaryMembers(): Promise<WhatsAppTeamMember[]> {
+  const [planPeople, team] = await Promise.all([getDigestMembers(), getWhatsAppTeam()]);
+  const out = [...planPeople];
+  for (const member of team) {
+    if (member.role === "SUPER_ADMIN" && !out.some((m) => m.phone === member.phone)) out.push(member);
+  }
+  return out;
+}
+
+/** The 8 AM message for the admins. Run by the worker. */
+export async function sendMorningSummary() {
+  const text = formatMorningSummary(await buildMorningSummary(indiaToday()));
+  for (const member of await getSummaryMembers()) {
+    await sendToTeamMember(member, text).catch((error) => console.error("[whatsapp] morning summary send failed", error));
+  }
 }

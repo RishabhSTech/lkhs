@@ -27,6 +27,8 @@ export type DigestStay = {
   guests: number;
   idsMissing?: number;
   balance?: StayBalance;
+  /** The home's own check-out time as typed on the site ("10:00 am"), for check-out lines. */
+  checkOutBy?: string | null;
 };
 
 export type DigestData = {
@@ -66,10 +68,57 @@ export function formatDailyDigest(data: DigestData): string {
   if (toCollect > 0) lines.push(`To collect in all: *${formatINR(toCollect)}*`);
 
   lines.push("");
-  lines.push(data.checkOuts.length ? `*Check-outs (${data.checkOuts.length})*, by 11 AM:` : "No check-outs.");
-  for (const s of data.checkOuts) lines.push(`- ${s.home}: ${s.guest} (${s.code})`);
+  lines.push(data.checkOuts.length ? `*Check-outs (${data.checkOuts.length})*:` : "No check-outs.");
+  for (const s of data.checkOuts) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
 
   lines.push("", "Reply here to ask about a booking, add one, or record a payment.");
+  return lines.join("\n");
+}
+
+/** "10:00 am" -> "10 AM", "11:30 am" -> "11:30 AM"; a missing time reads as the house default, 10 AM. */
+export function shortTime(value: string | null | undefined): string {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*$/i.exec(value ?? "");
+  if (!m) return value?.trim() || "10 AM";
+  const minutes = m[2] && m[2] !== "00" ? `:${m[2]}` : "";
+  return `${Number(m[1])}${minutes} ${m[3].toUpperCase()}M`;
+}
+
+export type MorningStayOn = { home: string; guest: string; code: string; night: number; nights: number; checkOut: string };
+
+export type MorningData = {
+  /** Today, the day the summary is for. */
+  day: string;
+  arriving: DigestStay[];
+  staying: MorningStayOn[];
+  leaving: DigestStay[];
+};
+
+/** The 8 AM message for the admins: who arrives, who stays on and who leaves today. */
+export function formatMorningSummary(data: MorningData): string {
+  const lines = [`*Lime Kraft Stays today, ${dayLabel(data.day, true)}*`, ""];
+
+  lines.push(data.arriving.length ? `*Arriving (${data.arriving.length})*, from 2 PM:` : "Nobody arriving.");
+  for (const s of data.arriving) {
+    lines.push(
+      `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
+        s.nights === 1 ? "night" : "nights"
+      } (${s.code}, ${s.source})${s.idsMissing ? `, ID missing for ${s.idsMissing}` : ""}`,
+    );
+    const money = moneyLine(s.balance);
+    if (money) lines.push(`  ${money}`);
+  }
+
+  lines.push("");
+  lines.push(data.staying.length ? `*Staying on (${data.staying.length})*:` : "Nobody staying on.");
+  for (const s of data.staying) {
+    lines.push(`- ${s.home}: ${s.guest}, night ${s.night} of ${s.nights}, leaves ${dayLabel(s.checkOut)} (${s.code})`);
+  }
+
+  lines.push("");
+  lines.push(data.leaving.length ? `*Checking out (${data.leaving.length})*:` : "Nobody checking out.");
+  for (const s of data.leaving) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
+
+  lines.push("", "Reply here to ask about a booking or record a payment.");
   return lines.join("\n");
 }
 

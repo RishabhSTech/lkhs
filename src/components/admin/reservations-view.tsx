@@ -575,6 +575,22 @@ function ReservationDetailSheet({
     }
   }
 
+  async function copyWhatsAppInvite(id: string) {
+    setPending("whatsapp-invite");
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/reservations/${id}/whatsapp-invite`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't make the invite.");
+      await navigator.clipboard.writeText(data.text);
+      toast.success("WhatsApp invite copied", { description: "Paste it into the guest's Airbnb or Booking.com chat." });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't make the invite.");
+    } finally {
+      setPending(null);
+    }
+  }
+
   const json = (body: unknown): RequestInit => ({
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -606,6 +622,12 @@ function ReservationDetailSheet({
           label: "Send email",
           icon: Mail,
           run: () => setEmailOpen(true),
+        },
+        r.status !== "CANCELLED" && {
+          key: "whatsapp-invite",
+          label: "Copy WhatsApp invite",
+          icon: MessageCircle,
+          run: () => copyWhatsAppInvite(r.id),
         },
         r.status !== "CANCELLED" && {
           key: "edit",

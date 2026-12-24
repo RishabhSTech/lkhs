@@ -23,15 +23,25 @@ export function displayPhone(digits: string): string {
 }
 
 /** The message the team gets on WhatsApp for one guest message. */
-export function formatGuestForward(args: { phone: string; name?: string | null; text: string | null; type: string }): string {
+export function formatGuestForward(args: {
+  phone: string;
+  name?: string | null;
+  text: string | null;
+  type: string;
+  /** The booking this number belongs to, if the site knows it. */
+  booking?: string | null;
+  /** What the guest was told automatically; the holding reply when left out. */
+  replyNote?: string | null;
+}): string {
   const who = args.name ? `${args.name}, ${displayPhone(args.phone)}` : displayPhone(args.phone);
   const what = args.text ? `"${args.text.trim()}"` : `[sent a ${args.type === "unsupported" ? "message the bot can't read" : args.type}]`;
   return [
     "*Guest message on the Lime Kraft Stays number*",
     `From: ${who}`,
+    ...(args.booking ? [`Booking: ${args.booking}`] : []),
     "",
     what,
     "",
-    "They got an automatic reply that the team will get back to them. Please call or message them from your own phone.",
+    `${args.replyNote ?? "They got an automatic reply that the team will get back to them."} Please call or message them from your own phone.`,
   ].join("\n");
 }

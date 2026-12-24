@@ -1,9 +1,13 @@
 import { db } from "@/lib/db";
 import { alertTeam } from "@/lib/notifications/alert";
 import { sendWhatsAppText } from "@/lib/whatsapp/client";
+import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
+import { shortHomeName } from "@/lib/whatsapp/digest-format";
+import { findBookingCode, linkedReply } from "@/lib/whatsapp/guest-link";
+import { parseISODate } from "@/lib/dates";
 import { getDigestMembers } from "@/lib/whatsapp/digest";
 import { GUEST_HOLDING_REPLY, displayPhone, formatGuestForward, shouldSendHoldingReply } from "@/lib/whatsapp/guest-format";
-import { maskPhone } from "@/lib/whatsapp/phone";
+import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { sendToTeamMember } from "@/lib/whatsapp/team";
 
 /**
@@ -20,8 +24,12 @@ export async function handleGuestMessage(message: {
   const { phone, text, type, profileName } = message;
   const name = profileName ?? null;
 
+  const link = await linkBooking(phone, text);
+
   await db.message.create({
     data: {
+      reservationId: link?.reservationId ?? null,
+      guestId: link?.guestId ?? null,
       channel: "WHATSAPP",
       direction: "INBOUND",
       subject: `WhatsApp from ${name ? `${name}, ` : ""}${displayPhone(phone)}`,
@@ -30,29 +38,22 @@ export async function handleGuestMessage(message: {
     },
   });
 
-  const lastReply = await db.whatsAppMessage.findFirst({
-    where: { phone, direction: "OUTBOUND", kind: "GUEST_REPLY" },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  });
-  if (shouldSendHoldingReply(lastReply?.createdAt ?? null)) {
-    // The guest wrote first, so plain text is allowed inside their 24 hours.
-    const result = await sendWhatsAppText(phone, GUEST_HOLDING_REPLY);
-    await db.whatsAppMessage.create({
-      data: {
-        waMessageId: result.waMessageId ?? null,
-        phone,
-        direction: "OUTBOUND",
-        kind: "GUEST_REPLY",
-        body: GUEST_HOLDING_REPLY,
-        status: result.status,
-        error: result.error ?? null,
-      },
+  let replyNote: string | null = null;
+
+  if (link && (link.result === "saved" || link.result === "same")) {
+    // They named their booking: tell them the chat is linked, in place of the holding reply.
+    await sendGuestReply(phone, linkedReply({ guestName: link.guestName, home: link.home, code: link.code }));
+    replyNote = "They got an automatic reply that this chat is linked to their booking.";
+  } else {
+    const lastReply = await db.whatsAppMessage.findFirst({
+      where: { phone, direction: "OUTBOUND", kind: "GUEST_REPLY" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
     });
-    if (result.status === "FAILED") console.error(`[whatsapp] holding reply to ${maskPhone(phone)} failed: ${result.error}`);
+    if (shouldSendHoldingReply(lastReply?.createdAt ?? null)) await sendGuestReply(phone, GUEST_HOLDING_REPLY);
   }
 
-  const forward = formatGuestForward({ phone, name, text, type });
+  const forward = formatGuestForward({ phone, name, text, type, booking: link?.summary ?? null, replyNote });
   for (const member of await getDigestMembers()) {
     await sendToTeamMember(member, forward).catch((error) =>
       console.error(`[whatsapp] passing a guest message to ${maskPhone(member.phone)} failed`, error),
@@ -65,6 +66,90 @@ export async function handleGuestMessage(message: {
     body: `${name ? `${name} - ` : ""}${(text ?? `[${type}]`).slice(0, 120)}`,
     severity: "WARNING",
     link: "/admin/messages",
-    details: [`From: ${displayPhone(phone)}`],
+    details: [`From: ${displayPhone(phone)}`, ...(link ? [`Booking: ${link.summary}`] : [])],
   }).catch((error) => console.error("[whatsapp] guest alert failed", error));
+}
+
+/** Guests wrote first, so plain text is allowed inside their 24 hours. */
+async function sendGuestReply(phone: string, body: string) {
+  const result = await sendWhatsAppText(phone, body);
+  await db.whatsAppMessage.create({
+    data: {
+      waMessageId: result.waMessageId ?? null,
+      phone,
+      direction: "OUTBOUND",
+      kind: "GUEST_REPLY",
+      body,
+      status: result.status,
+      error: result.error ?? null,
+    },
+  });
+  if (result.status === "FAILED") console.error(`[whatsapp] reply to guest ${maskPhone(phone)} failed: ${result.error}`);
+}
+
+type BookingLink = {
+  reservationId: string;
+  guestId: string;
+  code: string;
+  home: string;
+  guestName: string;
+  /** saved: the number was added to the booking now; same: it was already there; other: the booking has another number; known: found by number alone. */
+  result: "saved" | "same" | "other" | "known";
+  summary: string;
+};
+
+const LIVE = ["PENDING", "CONFIRMED", "COMPLETED"] as ("PENDING" | "CONFIRMED" | "COMPLETED")[];
+
+/**
+ * Ties a guest's WhatsApp number to a current or upcoming booking: by the
+ * booking code in their message (saving the number when the booking has
+ * none), or else by a number already saved on a booking. Never replaces a
+ * number someone typed in.
+ */
+async function linkBooking(phone: string, text: string | null): Promise<BookingLink | null> {
+  const today = parseISODate(indiaToday());
+  const code = findBookingCode(text);
+  if (code) {
+    const r = await db.reservation.findUnique({
+      where: { code },
+      select: {
+        id: true,
+        code: true,
+        status: true,
+        checkOut: true,
+        guest: { select: { id: true, name: true, phone: true } },
+        property: { select: { name: true } },
+      },
+    });
+    if (r && LIVE.includes(r.status as (typeof LIVE)[number]) && r.checkOut >= today) {
+      const home = shortHomeName(r.property.name);
+      const saved = normalizeWhatsAppPhone(r.guest.phone);
+      if (!saved) {
+        await db.guest.update({ where: { id: r.guest.id }, data: { phone: `+${phone}` } });
+        return { reservationId: r.id, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "saved", summary: `${r.code}, ${home} (number now saved on the booking)` };
+      }
+      if (saved === phone) {
+        return { reservationId: r.id, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "same", summary: `${r.code}, ${home}` };
+      }
+      return {
+        reservationId: r.id,
+        guestId: r.guest.id,
+        code: r.code,
+        home,
+        guestName: r.guest.name,
+        result: "other",
+        summary: `${r.code}, ${home} (the booking has a different number saved, so this one wasn't added)`,
+      };
+    }
+  }
+
+  const upcoming = await db.reservation.findMany({
+    where: { status: { in: LIVE }, checkOut: { gte: today }, guest: { phone: { not: null } } },
+    select: { id: true, code: true, guest: { select: { id: true, name: true, phone: true } }, property: { select: { name: true } } },
+    orderBy: { checkIn: "asc" },
+  });
+  const match = upcoming.find((r) => normalizeWhatsAppPhone(r.guest.phone) === phone);
+  if (!match) return null;
+  const home = shortHomeName(match.property.name);
+  return { reservationId: match.id, guestId: match.guest.id, code: match.code, home, guestName: match.guest.name, result: "known", summary: `${match.code}, ${home}` };
 }
