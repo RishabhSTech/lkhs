@@ -266,6 +266,37 @@ export function sendWhatsAppText(to: string, body: string) {
 }
 
 /** An approved template; the only kind of message allowed outside the 24-hour window. */
+/** Up to three reply buttons under a message, inside the person's open chat. */
+export function sendWhatsAppButtons(to: string, body: string, buttons: { id: string; title: string }[]) {
+  return post({
+    to,
+    type: "interactive",
+    interactive: {
+      type: "button",
+      body: { text: body },
+      action: {
+        buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })),
+      },
+    },
+  });
+}
+
+/** A tap-to-open list of up to ten choices, inside the person's open chat. */
+export function sendWhatsAppList(to: string, body: string, button: string, rows: { id: string; title: string }[]) {
+  return post({
+    to,
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: { text: body },
+      action: {
+        button: button.slice(0, 20),
+        sections: [{ title: "Options", rows: rows.slice(0, 10).map((r) => ({ id: r.id, title: r.title.slice(0, 24) })) }],
+      },
+    },
+  });
+}
+
 export function sendWhatsAppTemplate(to: string, name: string, language: string, params: string[]) {
   return post({
     to,
@@ -299,6 +330,8 @@ export type InboundWhatsAppMessage = {
   timestamp: Date;
   /** The sender's WhatsApp profile name, when Meta includes it. */
   profileName?: string;
+  /** The id of a tapped reply button or list row, when the bot sent it. */
+  replyId?: string;
 };
 
 export type WhatsAppStatusUpdate = {
@@ -315,8 +348,8 @@ type WebhookValue = {
     type?: string;
     timestamp?: string;
     text?: { body?: string };
-    button?: { text?: string };
-    interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+    button?: { text?: string; payload?: string };
+    interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
   }[];
   statuses?: {
     id?: string;
@@ -347,6 +380,7 @@ export function parseWhatsAppWebhook(payload: unknown): {
           m.interactive?.button_reply?.title ??
           m.interactive?.list_reply?.title ??
           null;
+        const replyId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? undefined;
         const seconds = Number(m.timestamp);
         const profileName = value.contacts?.find((c) => c.wa_id === m.from)?.profile?.name?.trim();
         messages.push({
@@ -356,6 +390,7 @@ export function parseWhatsAppWebhook(payload: unknown): {
           text: text?.trim() ? text.trim() : null,
           timestamp: Number.isFinite(seconds) ? new Date(seconds * 1000) : new Date(),
           ...(profileName ? { profileName } : {}),
+          ...(replyId ? { replyId } : {}),
         });
       }
       for (const s of value.statuses ?? []) {
@@ -392,6 +427,29 @@ export async function getWhatsAppDisplayNumber(): Promise<string | null> {
     if (!res.ok || !digits) return null;
     displayNumberCache = { digits, at: Date.now() };
     return digits;
+  } catch {
+    return null;
+  }
+}
+
+let templateStatusCache: { at: number; approved: Set<string> } | null = null;
+
+/** Names of the account's approved templates, read from Meta. Cached for 30 minutes. */
+export async function getApprovedTemplateNames(): Promise<Set<string> | null> {
+  if (templateStatusCache && Date.now() - templateStatusCache.at < 30 * 60 * 1000) return templateStatusCache.approved;
+  const config = getWhatsAppConfig();
+  const accountId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim();
+  if (!config || !accountId) return null;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${config.graphVersion}/${accountId}/message_templates?fields=name,status&limit=200`,
+      { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(15_000) },
+    );
+    const data = (await res.json().catch(() => null)) as { data?: { name?: string; status?: string }[] } | null;
+    if (!res.ok || !data?.data) return null;
+    const approved = new Set(data.data.filter((t) => t.status === "APPROVED" && t.name).map((t) => t.name as string));
+    templateStatusCache = { at: Date.now(), approved };
+    return approved;
   } catch {
     return null;
   }
