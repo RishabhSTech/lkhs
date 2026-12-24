@@ -41,3 +41,29 @@ export function isNewGuestMessage(waMessageId: string): Promise<boolean> {
 export function holdingReplyDue(phone: string): Promise<boolean> {
   return firstInDay(hashed("hold", phone));
 }
+
+/** How many messages naming a booking code one number may send in a day before codes are ignored. */
+export const CODE_TRIES_PER_DAY = 3;
+
+/**
+ * Counts a message that names a booking code, per number per day, so nobody
+ * can try codes until one links them to someone else's booking. False once
+ * the number is past the limit. True when Redis can't answer, as above.
+ */
+export async function codeTryAllowed(phone: string): Promise<boolean> {
+  const conn = getConnection();
+  if (!conn) return true;
+  const key = hashed("codes", phone);
+  try {
+    const count = await Promise.race([
+      conn.incr(key),
+      new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), TIMEOUT_MS)),
+    ]);
+    if (count === "timeout") return true;
+    // The day starts with the first code, and isn't pushed back by later ones.
+    if (count === 1) await conn.expire(key, DAY_SECONDS);
+    return count <= CODE_TRIES_PER_DAY;
+  } catch {
+    return true;
+  }
+}
