@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestRecipients, formatDailyDigest, moneyLine, shortHomeName } from "./digest-format";
+import { digestRecipients, formatDailyDigest, formatMorningSummary, moneyLine, shortHomeName, shortTime } from "./digest-format";
 
 describe("shortHomeName", () => {
   it("drops the listing extras", () => {
@@ -64,5 +64,34 @@ describe("digestRecipients", () => {
   it("means the whole team when unset", () => {
     expect(digestRecipients(undefined)).toBeNull();
     expect(digestRecipients("  , ")).toBeNull();
+  });
+});
+
+
+describe("shortTime", () => {
+  it("shortens a home's check-out time", () => {
+    expect(shortTime("10:00 am")).toBe("10 AM");
+    expect(shortTime("11:30 am")).toBe("11:30 AM");
+    expect(shortTime(null)).toBe("10 AM");
+  });
+});
+
+describe("formatMorningSummary", () => {
+  it("lists arrivals, guests staying on and check-outs", () => {
+    const text = formatMorningSummary({
+      day: "2026-12-24",
+      arriving: [{ home: "The Gather Villa", guest: "Shorya", code: "LK-A", source: "Direct", nights: 1, guests: 8 }],
+      staying: [{ home: "Blue House", guest: "Nilay", code: "LK-B", night: 2, nights: 10, checkOut: "2027-01-02" }],
+      leaving: [{ home: "The Gather Villa", guest: "Raahil", code: "LK-C", source: "Booking.com", nights: 1, guests: 1, checkOutBy: "11:00 am" }],
+    });
+    expect(text).toContain("*Lime Kraft Stays today, Thu 24 Dec*");
+    expect(text).toContain("*Arriving (1)*");
+    expect(text).toContain("Blue House: Nilay, night 2 of 10, leaves 2 Jan (LK-B)");
+    expect(text).toContain("The Gather Villa: Raahil (LK-C), by 11 AM");
+  });
+  it("says so when a day is empty", () => {
+    const text = formatMorningSummary({ day: "2026-12-24", arriving: [], staying: [], leaving: [] });
+    expect(text).toContain("Nobody arriving.");
+    expect(text).toContain("Nobody checking out.");
   });
 });

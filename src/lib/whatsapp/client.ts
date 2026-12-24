@@ -371,3 +371,28 @@ export function parseWhatsAppWebhook(payload: unknown): {
   }
   return { messages, statuses };
 }
+
+let displayNumberCache: { digits: string; at: number } | null = null;
+
+/**
+ * The bot number's own digits as Meta shows them (for wa.me links), read
+ * from Meta rather than kept in the code. Cached for a day.
+ */
+export async function getWhatsAppDisplayNumber(): Promise<string | null> {
+  if (displayNumberCache && Date.now() - displayNumberCache.at < 24 * 60 * 60 * 1000) return displayNumberCache.digits;
+  const config = getWhatsAppConfig();
+  if (!config) return null;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${config.graphVersion}/${config.phoneNumberId}?fields=display_phone_number`,
+      { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(15_000) },
+    );
+    const data = (await res.json().catch(() => null)) as { display_phone_number?: string } | null;
+    const digits = data?.display_phone_number?.replace(/\D/g, "") ?? "";
+    if (!res.ok || !digits) return null;
+    displayNumberCache = { digits, at: Date.now() };
+    return digits;
+  } catch {
+    return null;
+  }
+}
