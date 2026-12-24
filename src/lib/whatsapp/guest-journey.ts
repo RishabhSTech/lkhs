@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { getMessageTemplates, flattenTemplateParam, sendWhatsAppTemplate } from "@/lib/whatsapp/client";
 import { dayLabel, shortHomeName, shortTime } from "@/lib/whatsapp/digest-format";
-import { JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
+import { JOURNEY_TEMPLATES, NEXT_JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
 import { countTemplateBlanks, dueSteps, indiaClock, journeyParams, mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName } from "@/lib/whatsapp/guest-link";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
@@ -76,8 +76,9 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
     for (const step of steps) {
       const prior = done.find((d) => d.step === step);
       if (prior && (prior.status === "SENT" || prior.attempts >= MAX_ATTEMPTS)) continue;
-      const template = JOURNEY_TEMPLATES[step];
-      if (!approved.has(template)) continue;
+      // The newer wording once Meta approves it, the first version until then.
+      const template = [NEXT_JOURNEY_TEMPLATES[step], JOURNEY_TEMPLATES[step]].find((name) => approved.has(name));
+      if (!template) continue;
 
       const params = (await paramsFor(step, b, approved.get(template))).map((p) => flattenTemplateParam(p, 600));
       const result = await sendWhatsAppTemplate(phone, template, teamTemplateLanguage(), params);

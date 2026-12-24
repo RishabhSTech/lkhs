@@ -54,11 +54,20 @@ describe("buildGuestPreviews", () => {
     ]);
   });
 
-  it("shows the live template alone once Meta has the new wording", () => {
-    const same = { ...settled, status: "APPROVED", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
-    const p = buildGuestPreviews([same], sample).find((x) => x.id === "journey_settled_in");
+  it("shows the newer template alone once Meta approves it", () => {
+    const next = { ...settled, name: "lks_settled_in_v2", status: "APPROVED", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
+    const p = buildGuestPreviews([settled, next], sample).find((x) => x.id === "journey_settled_in");
     expect(p?.status).toBe("APPROVED");
+    expect(p?.templateName).toBe("lks_settled_in_v2");
     expect(p?.live).toBeUndefined();
+  });
+
+  it("shows the newer template in review with what guests get now underneath", () => {
+    const next = { ...settled, name: "lks_settled_in_v2", status: "PENDING", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
+    const p = buildGuestPreviews([settled, next], sample).find((x) => x.id === "journey_settled_in");
+    expect(p?.status).toBe("PENDING");
+    expect(p?.body).toContain("settling in beautifully at *Gather Villa*!");
+    expect(p?.live?.templateName).toBe("lks_settled_in");
   });
 
   it("shows a template that isn't on the account as new wording with nothing live", () => {

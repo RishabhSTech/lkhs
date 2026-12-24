@@ -12,6 +12,7 @@ import {
   HELP_TOPICS,
   JOURNEY_TEMPLATES,
   LIST_BUTTON,
+  NEXT_JOURNEY_TEMPLATES,
   TEMPLATE_DRAFTS,
   SOMETHING_ITEMS,
   choiceTitle,
@@ -155,23 +156,28 @@ export function buildGuestPreviews(templates: WhatsAppTemplate[], s: PreviewSamp
   const site = "Site code" as const;
 
   const journey = JOURNEY.map(({ step, title, when }) => {
-    const name = JOURNEY_TEMPLATES[step];
     const meta = { id: `journey_${step.toLowerCase()}`, audience: guest, title, when };
-    const live = find(name);
-    const liveBody = live?.components.find((c) => c.type.toUpperCase() === "BODY")?.text ?? null;
     const draft = TEMPLATE_DRAFTS[step];
-    const livePreview = live ? templatePreview(live, name, journeyParams(step, s, countTemplateBlanks(liveBody)), meta) : undefined;
-    if (livePreview && liveBody?.trim() === draft.body.trim()) return livePreview;
-    const params = journeyParams(step, s, countTemplateBlanks(draft.body));
+    const asSent = (name: string) => {
+      const t = find(name);
+      if (!t) return undefined;
+      const body = t.components.find((c) => c.type.toUpperCase() === "BODY")?.text ?? null;
+      return templatePreview(t, name, journeyParams(step, s, countTemplateBlanks(body)), meta);
+    };
+    const first = asSent(JOURNEY_TEMPLATES[step]);
+    const next = asSent(NEXT_JOURNEY_TEMPLATES[step]);
+    // Guests get the first version until Meta approves the newer one.
+    const inUse = next?.status === "APPROVED" ? undefined : first;
+    if (next) return { ...next, live: inUse };
     const preview: MessagePreview = {
       ...meta,
       editIn: "WhatsApp Manager",
-      templateName: name,
+      templateName: NEXT_JOURNEY_TEMPLATES[step],
       status: "NEW_WORDING",
-      body: fillTemplate(draft.body, params),
+      body: fillTemplate(draft.body, journeyParams(step, s, countTemplateBlanks(draft.body))),
       footer: draft.footer,
       buttons: draft.buttons?.map((t, i) => ({ id: buttonId(t, i), title: t })),
-      live: livePreview,
+      live: first,
     };
     return preview;
   });

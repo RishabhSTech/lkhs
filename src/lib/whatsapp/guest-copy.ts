@@ -13,6 +13,19 @@ export const JOURNEY_TEMPLATES = {
   CHECKOUT_REMINDER: "lks_checkout_reminder",
 } as const;
 
+/**
+ * The same four messages with the newer wording (TEMPLATE_DRAFTS), submitted
+ * to Meta as new templates because a template under review can't be edited.
+ * The bot sends one of these once Meta approves it, and the first version
+ * until then.
+ */
+export const NEXT_JOURNEY_TEMPLATES: Record<keyof typeof JOURNEY_TEMPLATES, string> = {
+  BOOKING_CONFIRMED: "lks_booking_confirmed_v2",
+  CHECKIN_DETAILS: "lks_checkin_details_v2",
+  SETTLED_IN: "lks_settled_in_v2",
+  CHECKOUT_REMINDER: "lks_checkout_reminder_v2",
+};
+
 export type JourneyStep = keyof typeof JOURNEY_TEMPLATES;
 
 /** Buttons on the settled-in message and the check-out reminder, as guests see them. */
