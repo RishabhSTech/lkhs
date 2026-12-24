@@ -3,6 +3,11 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+function todayInIndia(): string {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
 
 type Status = {
   number: { status?: string; verifiedName?: string; nameStatus?: string; qualityRating?: string; platformType?: string } | null;
@@ -13,7 +18,8 @@ type Status = {
 
 /** Owner tools to see how Meta sees the bot, and to send yourself one test message. */
 export function WhatsAppCheck() {
-  const [busy, setBusy] = useState<"check" | "test" | null>(null);
+  const [busy, setBusy] = useState<"check" | "test" | "plan" | null>(null);
+  const [day, setDay] = useState(todayInIndia);
   const [status, setStatus] = useState<Status | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +55,26 @@ export function WhatsAppCheck() {
     }
   }
 
+  async function sendPlan() {
+    setBusy("plan");
+    setError(null);
+    setNote(null);
+    try {
+      const res = await fetch("/api/admin/integrations/whatsapp/day-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ day }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Meta refused it.");
+      setNote(data.status === "SENT" ? `The plan for ${data.day} is on its way to your WhatsApp.` : `Result: ${data.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Meta refused it.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
@@ -59,6 +85,19 @@ export function WhatsAppCheck() {
         <Button type="button" variant="outline" onClick={test} disabled={busy !== null}>
           {busy === "test" && <Loader2 className="animate-spin" />}
           Send me a test message
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="date"
+          aria-label="Day of the plan"
+          className="w-40"
+          value={day}
+          onChange={(e) => setDay(e.target.value)}
+        />
+        <Button type="button" variant="outline" onClick={sendPlan} disabled={busy !== null || !day}>
+          {busy === "plan" && <Loader2 className="animate-spin" />}
+          Send me this day&apos;s plan
         </Button>
       </div>
       {status && (
