@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { Prisma, type BookingSource } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addDays, eachNight, parseISODate } from "@/lib/dates";
@@ -414,8 +415,13 @@ function guestDetails(extraction: ExtractedBookingInfo) {
   return { name: extraction.guestName, email: extraction.guestEmail, phone: extraction.guestPhone };
 }
 
+// A booking code is what a guest types to the WhatsApp bot to link their
+// number, so it has to be hard to guess: six characters from a crypto source,
+// the same as direct bookings (36^6, about 2.2 billion).
+const CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 function generateCode() {
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  let rand = "";
+  for (let i = 0; i < 6; i++) rand += CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)];
   return `LK-${new Date().getFullYear()}${rand}`;
 }
 

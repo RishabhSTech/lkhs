@@ -8,7 +8,7 @@ import { handleGuestChoice } from "@/lib/whatsapp/guest-flow";
 import { parseISODate } from "@/lib/dates";
 import { getDigestMembers } from "@/lib/whatsapp/digest";
 import { GUEST_HOLDING_REPLY, formatGuestForward } from "@/lib/whatsapp/guest-format";
-import { holdingReplyDue } from "@/lib/whatsapp/guest-memory";
+import { codeTryAllowed, holdingReplyDue } from "@/lib/whatsapp/guest-memory";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { sendToTeamMember } from "@/lib/whatsapp/team";
 
@@ -92,8 +92,10 @@ const LIVE = ["PENDING", "CONFIRMED", "COMPLETED"] as ("PENDING" | "CONFIRMED" |
  */
 async function linkBooking(phone: string, text: string | null): Promise<BookingLink | null> {
   const today = parseISODate(indiaToday());
+  // A number that keeps sending codes stops being linked by code for the day,
+  // so codes can't be tried until one matches someone else's booking.
   const code = findBookingCode(text);
-  if (code) {
+  if (code && (await codeTryAllowed(phone))) {
     const r = await db.reservation.findUnique({
       where: { code },
       select: {
