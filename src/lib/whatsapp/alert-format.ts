@@ -32,7 +32,7 @@ export function formatAlertForWhatsApp(alert: {
     .map((line) => line.trim())
     .filter((line) => line && !/:\s*-$/.test(line));
   return [
-    `*${alert.title}*`,
+    `🔔 *${alert.title}*`,
     alert.body,
     ...(details.length ? ["", ...details] : []),
     ...(alert.absoluteLink ? ["", alert.absoluteLink] : []),

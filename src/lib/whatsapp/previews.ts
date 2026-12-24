@@ -9,12 +9,15 @@ import { mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName, whatsappStartLink } from "@/lib/whatsapp/guest-link";
 import { buildGuestPreviews, buildTeamPreviews, type MessagePreview, type PreviewSample } from "@/lib/whatsapp/preview-format";
 
-const PIECES = ["LOCATION", "WIFI", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const;
+const PIECES = ["LOCATION", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const;
 type Piece = (typeof PIECES)[number];
 
 export const PIECE_LABELS: Record<Piece, string> = {
-  LOCATION: "Location link",
-  WIFI: "Wi-Fi",
+  LOCATION: "Google Maps location",
+  WIFI: "Wi-Fi note (older one-line version)",
+  WIFI_NAME: "Wi-Fi name",
+  WIFI_PASSWORD: "Wi-Fi password",
+  HOUSE_CODE: "House code",
   HOST_CONTACT: "Host contact",
   GOOD_TO_KNOW: "Good to know",
   LOCAL_TIPS: "Local tips",
@@ -74,6 +77,9 @@ async function loadSample(homeId?: string | null) {
       : "https://maps.google.com/",
     location: piece("LOCATION"),
     wifi: piece("WIFI"),
+    wifiName: piece("WIFI_NAME"),
+    wifiPassword: piece("WIFI_PASSWORD"),
+    houseCode: piece("HOUSE_CODE"),
     hostContact: piece("HOST_CONTACT"),
     goodToKnow: piece("GOOD_TO_KNOW"),
     localTips: piece("LOCAL_TIPS"),
@@ -86,7 +92,8 @@ async function loadSample(homeId?: string | null) {
     homes: homes.map((h) => ({ id: h.id, name: shortHomeName(h.name) })),
     homeId: home?.id ?? null,
     homeName: home ? homeName : null,
-    missingPieces: PIECES.filter((k) => !piece(k)).map((k) => PIECE_LABELS[k]),
+    // The older one-line Wi-Fi note isn't needed once the name and password are saved.
+    missingPieces: PIECES.filter((k) => k !== "WIFI" && !piece(k)).map((k) => PIECE_LABELS[k]),
     sample,
   };
 }

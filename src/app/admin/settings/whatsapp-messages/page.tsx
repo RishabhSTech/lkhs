@@ -14,13 +14,14 @@ export const dynamic = "force-dynamic";
 const STATUS_STYLES: Record<string, string> = {
   APPROVED: "border-chart-1/25 bg-chart-1/10 text-chart-1",
   PENDING: "border-chart-4/25 bg-chart-4/10 text-chart-4",
+  NEW_WORDING: "border-chart-2/25 bg-chart-2/10 text-chart-2",
   REJECTED: "border-destructive/25 bg-destructive/10 text-destructive",
   MISSING: "border-destructive/25 bg-destructive/10 text-destructive",
 };
 
 const EDIT_HINTS: Record<MessagePreview["editIn"], string> = {
   "WhatsApp Manager": "Words are changed in Meta's WhatsApp Manager (a change goes back to Meta for review)",
-  "Home details": "Uses the home's saved details; message the bot to change them",
+  "Home details": "Uses the home's details from its Guest WhatsApp tab",
   "Site code": "Words live in the site; ask Claude to change them",
 };
 
@@ -39,8 +40,23 @@ function PreviewRow({ preview }: { preview: MessagePreview }) {
         <p className="text-xs text-muted-foreground">Sent: {preview.when}</p>
         <p className="text-xs text-muted-foreground">{EDIT_HINTS[preview.editIn]}</p>
         {preview.templateName && <p className="font-mono text-[11px] text-muted-foreground">{preview.templateName}</p>}
+        {preview.status === "NEW_WORDING" && (
+          <p className="text-xs text-muted-foreground">This wording is ready to submit to Meta. Guests get it once Meta approves it.</p>
+        )}
       </div>
-      <WhatsAppBubble preview={preview} />
+      <div className="space-y-2">
+        <WhatsAppBubble preview={preview} />
+        {preview.live && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">
+              What Meta has now ({statusWords(preview.live.status ?? "")}), which guests get until the new wording is approved
+            </summary>
+            <div className="mt-2">
+              <WhatsAppBubble preview={preview.live} />
+            </div>
+          </details>
+        )}
+      </div>
     </li>
   );
 }
@@ -78,8 +94,11 @@ export default async function WhatsAppMessagesPage({ searchParams }: { searchPar
         )}
         {page.missingPieces.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            {page.homeName} has no saved {page.missingPieces.join(", ").toLowerCase()} yet, so those messages use a fallback line. Message the bot, e.g.
-            &ldquo;Set the Wi-Fi for {page.homeName} to ...&rdquo;, to add them.
+            {page.homeName} has no {page.missingPieces.join(", ").toLowerCase()} yet, so those messages use a fallback line. Fill them in on{" "}
+            <Link href={`/admin/properties/${page.homeId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+              the home&apos;s Guest WhatsApp tab
+            </Link>
+            .
           </p>
         )}
       </div>

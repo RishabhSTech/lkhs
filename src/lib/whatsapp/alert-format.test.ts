@@ -20,7 +20,7 @@ describe("formatAlertForWhatsApp", () => {
     });
     expect(text).toBe(
       [
-        "*New booking confirmed*",
+        "🔔 *New booking confirmed*",
         "Asha booked Milano · LK-2026ABC123",
         "",
         "Dates: 24 Dec 2026 → 26 Dec 2026 (2 nights)",

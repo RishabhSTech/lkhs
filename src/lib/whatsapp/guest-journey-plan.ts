@@ -56,26 +56,55 @@ export type JourneyInputs = {
   /** A map link built from the home's address, used when no location is saved. */
   mapLink: string;
   location?: string | null;
+  /** The older one-line Wi-Fi note, used when no Wi-Fi name is saved. */
   wifi?: string | null;
+  wifiName?: string | null;
+  wifiPassword?: string | null;
+  houseCode?: string | null;
   hostContact?: string | null;
   goodToKnow?: string | null;
 };
 
-/** The blanks of each journey template, in the order the templates were submitted to Meta. */
-export function journeyParams(step: JourneyStep, i: JourneyInputs): string[] {
+/** The highest {{n}} in a template's body, i.e. how many blanks it takes. */
+export function countTemplateBlanks(body: string | null | undefined): number {
+  let max = 0;
+  for (const m of (body ?? "").matchAll(/\{\{\s*(\d+)\s*\}\}/g)) max = Math.max(max, Number(m[1]));
+  return max;
+}
+
+const AT_CHECK_IN = "Shared by your host at check-in";
+
+/**
+ * The blanks of each journey template, in order. The check-in template has
+ * two versions: the first one submitted (6 blanks, one Wi-Fi line) and the
+ * one with Wi-Fi name, password and house code (8 blanks); pass how many
+ * blanks the live template takes so the values land in the right places.
+ */
+export function journeyParams(step: JourneyStep, i: JourneyInputs, blanks?: number): string[] {
+  const host = i.hostContact || "The Lime Kraft Stays team, right here on this number";
+  const goodToKnow =
+    i.goodToKnow || `Check-out is by ${i.checkout}. Please make yourself at home, and let us know if you need anything at all.`;
   switch (step) {
     case "BOOKING_CONFIRMED":
       return [i.name, i.home, i.arrives, i.leaves, String(i.guests), i.code, i.checkout];
-    case "CHECKIN_DETAILS":
+    case "CHECKIN_DETAILS": {
+      if (blanks === 6) {
+        const wifi =
+          i.wifi ||
+          (i.wifiName ? `${i.wifiName}${i.wifiPassword ? `, password ${i.wifiPassword}` : ""}` : AT_CHECK_IN);
+        return [i.home, i.name, i.location || i.mapLink, wifi, host, i.houseCode ? `House code: ${i.houseCode}. ${goodToKnow}` : goodToKnow];
+      }
       return [
-        i.home,
         i.name,
+        i.home,
         i.location || i.mapLink,
-        i.wifi || "Your host will share it with you at check-in",
-        i.hostContact || "The Lime Kraft Stays team, right here on this number",
-        i.goodToKnow ||
-          `Check-out is by ${i.checkout}. Please treat the home as your own, and let us know if you need anything at all.`,
+        i.wifiName || i.wifi || AT_CHECK_IN,
+        i.wifiPassword || (!i.wifiName && i.wifi ? "Included in the Wi-Fi details above" : AT_CHECK_IN),
+        i.houseCode || "Shared by your host when you arrive",
+        host,
+        goodToKnow,
       ];
+    }
     case "SETTLED_IN":
       return [i.name, i.home];
     case "CHECKOUT_REMINDER":

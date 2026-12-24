@@ -33,7 +33,7 @@ async function say(phone: string, body: string) {
 /** Tells the 9 PM plan's people on WhatsApp and the site's alerts. */
 async function tellHost(booking: GuestBooking, phone: string, headline: string, detail: string, urgent = false) {
   const text = [
-    `*${headline}*`,
+    `🛎️ *${headline}*`,
     `${booking.guestName} at ${booking.home} (${booking.code}), ${displayPhone(phone)}`,
     detail,
     "",

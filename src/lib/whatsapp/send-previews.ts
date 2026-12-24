@@ -41,7 +41,8 @@ export async function sendPreview(phone: string, userId: string | null, p: Messa
         userId,
         direction: "OUTBOUND",
         kind: "PREVIEW",
-        body: body.slice(0, 2000),
+        // Only the title: a check-in preview carries the home's Wi-Fi password and house code.
+        body: `Preview: ${p.title}`,
         status: result.status,
         error: result.error ?? null,
       },

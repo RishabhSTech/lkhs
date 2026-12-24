@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { WhatsAppTemplate } from "@/lib/whatsapp/client";
 import { buildGuestPreviews, buildTeamPreviews, fillTemplate, previewForTap, previewLabel, type PreviewSample } from "@/lib/whatsapp/preview-format";
-import { journeyParams } from "@/lib/whatsapp/guest-journey-plan";
+import { countTemplateBlanks, journeyParams } from "@/lib/whatsapp/guest-journey-plan";
+import { TEMPLATE_DRAFTS } from "@/lib/whatsapp/guest-copy";
 
 const sample: PreviewSample = {
   guestName: "Ananya Sharma",
@@ -38,23 +39,58 @@ describe("fillTemplate", () => {
 describe("buildGuestPreviews", () => {
   const previews = buildGuestPreviews([settled], sample);
 
-  it("fills a template with the same values the journey sends", () => {
+  it("shows the new wording, with what Meta has now underneath", () => {
     const p = previews.find((x) => x.id === "journey_settled_in");
-    expect(p?.body).toBe("Hi Ananya, we hope you're settling in well at Gather Villa!");
-    expect(p?.status).toBe("PENDING");
-    expect(p?.footer).toBe("Lime Kraft Stays");
-    expect(p?.buttons).toEqual([
+    expect(p?.status).toBe("NEW_WORDING");
+    expect(p?.body).toContain("Hi Ananya, welcome home! 🌿");
+    expect(p?.body).toContain("at Gather Villa.");
+    expect(p?.buttons?.map((b) => b.id)).toEqual(["menu_cleaning", "menu_something", "menu_help", "menu_extend", "menu_tips"]);
+    expect(p?.live?.body).toBe("Hi Ananya, we hope you're settling in well at Gather Villa!");
+    expect(p?.live?.status).toBe("PENDING");
+    expect(p?.live?.buttons).toEqual([
       { id: "menu_cleaning", title: "Request cleaning" },
       { id: "menu_help", title: "Need help" },
     ]);
   });
 
-  it("marks templates that aren't on the account", () => {
-    expect(previews.find((x) => x.id === "journey_booking_confirmed")?.status).toBe("MISSING");
+  it("shows the live template alone once Meta has the new wording", () => {
+    const same = { ...settled, status: "APPROVED", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
+    const p = buildGuestPreviews([same], sample).find((x) => x.id === "journey_settled_in");
+    expect(p?.status).toBe("APPROVED");
+    expect(p?.live).toBeUndefined();
   });
 
-  it("uses the home's saved Wi-Fi in the check-in blanks", () => {
-    expect(journeyParams("CHECKIN_DETAILS", sample)[3]).toBe("GatherVilla / pass1234");
+  it("shows a template that isn't on the account as new wording with nothing live", () => {
+    const p = previews.find((x) => x.id === "journey_booking_confirmed");
+    expect(p?.status).toBe("NEW_WORDING");
+    expect(p?.live).toBeUndefined();
+    expect(p?.body).toContain("🔖 Booking reference: LK-2026SAMPLE");
+  });
+
+  it("fills the new check-in wording with Wi-Fi name, password and house code", () => {
+    const withCodes = { ...sample, wifiName: "GatherVilla", wifiPassword: "pass1234", houseCode: "4321" };
+    const p = buildGuestPreviews([], withCodes).find((x) => x.id === "journey_checkin_details");
+    expect(p?.body).toContain("📶 Wi-Fi name: GatherVilla");
+    expect(p?.body).toContain("🔐 Wi-Fi password: pass1234");
+    expect(p?.body).toContain("🔑 House code: 4321");
+    expect(p?.body).not.toContain("{{");
+  });
+
+  it("puts the older Wi-Fi note in the first check-in version's Wi-Fi blank", () => {
+    expect(journeyParams("CHECKIN_DETAILS", sample, 6)[3]).toBe("GatherVilla / pass1234");
+    expect(journeyParams("CHECKIN_DETAILS", { ...sample, wifi: null, wifiName: "Net", wifiPassword: "pw", houseCode: "99" }, 6)).toEqual([
+      "Gather Villa",
+      "Ananya",
+      "https://maps.google.com/?q=1,2",
+      "Net, password pw",
+      "The Lime Kraft Stays team, right here on this number",
+      "House code: 99. Check-out is by 11 AM. Please make yourself at home, and let us know if you need anything at all.",
+    ]);
+  });
+
+  it("gives the new check-in version eight values", () => {
+    expect(journeyParams("CHECKIN_DETAILS", sample)).toHaveLength(8);
+    expect(countTemplateBlanks(TEMPLATE_DRAFTS.CHECKIN_DETAILS.body)).toBe(8);
   });
 
   it("includes the invite, the linked reply, the tap replies and the holding reply", () => {

@@ -34,6 +34,9 @@ export const MESSAGE_KIND_LABELS: Record<PropertyGuestMessageKind, string> = {
   HOST_CONTACT: "host contact",
   GOOD_TO_KNOW: "good-to-know note",
   LOCAL_TIPS: "local tips",
+  WIFI_NAME: "Wi-Fi name",
+  WIFI_PASSWORD: "Wi-Fi password",
+  HOUSE_CODE: "house code",
 };
 
 const SOURCE_LABELS: Record<BookingSource, string> = {

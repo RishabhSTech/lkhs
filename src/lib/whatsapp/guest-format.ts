@@ -5,7 +5,7 @@
  * follow up and passes the message on to the team.
  */
 export const GUEST_HOLDING_REPLY =
-  "Thank you for reaching out to Lime Kraft Stays! Our team has received your message and will get back to you very shortly. We look forward to helping you.";
+  "Thank you for reaching out to Lime Kraft Stays! 🌿 A member of our team has your message and will get back to you very shortly. We look forward to helping you. 😊";
 
 /** One holding reply per guest per day, so a guest who sends several lines gets it once. */
 export const GUEST_REPLY_GAP_MS = 24 * 60 * 60 * 1000;
@@ -36,7 +36,7 @@ export function formatGuestForward(args: {
   const who = args.name ? `${args.name}, ${displayPhone(args.phone)}` : displayPhone(args.phone);
   const what = args.text ? `"${args.text.trim()}"` : `[sent a ${args.type === "unsupported" ? "message the bot can't read" : args.type}]`;
   return [
-    "*Guest message on the Lime Kraft Stays number*",
+    "💬 *Guest message on the Lime Kraft Stays number*",
     `From: ${who}`,
     ...(args.booking ? [`Booking: ${args.booking}`] : []),
     "",

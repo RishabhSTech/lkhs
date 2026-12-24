@@ -12,6 +12,7 @@ import {
   HELP_TOPICS,
   JOURNEY_TEMPLATES,
   LIST_BUTTON,
+  TEMPLATE_DRAFTS,
   SOMETHING_ITEMS,
   choiceTitle,
   readGuestChoice,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/whatsapp/guest-copy";
 import { GUEST_HOLDING_REPLY, displayPhone, formatGuestForward } from "@/lib/whatsapp/guest-format";
 import { guestInviteText, linkedReply } from "@/lib/whatsapp/guest-link";
-import { journeyParams, type JourneyInputs } from "@/lib/whatsapp/guest-journey-plan";
+import { countTemplateBlanks, journeyParams, type JourneyInputs } from "@/lib/whatsapp/guest-journey-plan";
 
 export type PreviewButton = { id: string; title: string };
 
@@ -39,6 +40,8 @@ export type MessagePreview = {
   footer?: string;
   buttons?: PreviewButton[];
   list?: { button: string; rows: PreviewButton[] };
+  /** For a template being reworded: the version Meta has now, which is what guests get until the new one is approved. */
+  live?: MessagePreview;
 };
 
 /** The sample booking and home the previews are filled from. */
@@ -151,9 +154,28 @@ export function buildGuestPreviews(templates: WhatsAppTemplate[], s: PreviewSamp
   const guest = "guest" as const;
   const site = "Site code" as const;
 
-  const journey = JOURNEY.map(({ step, title, when }) =>
-    templatePreview(find(JOURNEY_TEMPLATES[step]), JOURNEY_TEMPLATES[step], journeyParams(step, s), { id: `journey_${step.toLowerCase()}`, audience: guest, title, when }),
-  );
+  const journey = JOURNEY.map(({ step, title, when }) => {
+    const name = JOURNEY_TEMPLATES[step];
+    const meta = { id: `journey_${step.toLowerCase()}`, audience: guest, title, when };
+    const live = find(name);
+    const liveBody = live?.components.find((c) => c.type.toUpperCase() === "BODY")?.text ?? null;
+    const draft = TEMPLATE_DRAFTS[step];
+    const livePreview = live ? templatePreview(live, name, journeyParams(step, s, countTemplateBlanks(liveBody)), meta) : undefined;
+    if (livePreview && liveBody?.trim() === draft.body.trim()) return livePreview;
+    const params = journeyParams(step, s, countTemplateBlanks(draft.body));
+    const preview: MessagePreview = {
+      ...meta,
+      editIn: "WhatsApp Manager",
+      templateName: name,
+      status: "NEW_WORDING",
+      body: fillTemplate(draft.body, params),
+      footer: draft.footer,
+      buttons: draft.buttons?.map((t, i) => ({ id: buttonId(t, i), title: t })),
+      live: livePreview,
+    };
+    return preview;
+  });
+
   const taps = [
     "menu_cleaning",
     "clean_morning",
@@ -241,7 +263,7 @@ export function buildTeamPreviews(args: { plan: string; morning: string; s: Prev
       when: "A guest asks for cleaning, an item, help, more nights or a later check-out",
       editIn: site,
       body: [
-        "*Cleaning requested*",
+        "🛎️ *Cleaning requested*",
         `${args.s.guestName} at ${args.s.home} (${args.s.code}), ${displayPhone(args.s.guestPhone)}`,
         "Today, 10 AM to 12 PM.",
         "",
@@ -270,6 +292,8 @@ export function statusWords(status: string): string {
       return "paused by Meta";
     case "MISSING":
       return "not on the account";
+    case "NEW_WORDING":
+      return "new wording, not yet with Meta";
     default:
       return status.toLowerCase();
   }

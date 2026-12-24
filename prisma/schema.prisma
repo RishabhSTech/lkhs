@@ -310,6 +310,11 @@ enum PropertyGuestMessageKind {
   HOST_CONTACT
   GOOD_TO_KNOW
   LOCAL_TIPS
+  // Filled in on the home's admin page (admins only), sent only in the
+  // guest's check-in message.
+  WIFI_NAME
+  WIFI_PASSWORD
+  HOUSE_CODE
 }
 
 model PropertyGuestMessage {
