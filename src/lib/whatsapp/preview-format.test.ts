@@ -92,7 +92,7 @@ describe("buildGuestPreviews", () => {
     expect(p?.body).toContain("🔑 *How to check in*\nSelf check-in. Collect the key from the guard.");
     expect(p?.body).toContain("🚪 *House code:* 4321");
     expect(p?.body).toContain("📞 *Your hosts*\nPriya: 98765 43210");
-    expect(p?.body).toContain("Network: GatherVilla\nPassword: pass1234");
+    expect(p?.body).toContain("Network: GatherVilla\n🔐 Password: pass1234");
     expect(p?.body).toContain("• Parking is in the basement.");
     expect(p?.body).not.toContain("{{");
   });
