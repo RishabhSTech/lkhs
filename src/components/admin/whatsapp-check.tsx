@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,6 +101,9 @@ export function WhatsAppCheck() {
           Send me this day&apos;s plan
         </Button>
       </div>
+      <Link href="/admin/settings/whatsapp-messages" className="inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">
+        See every message the bot sends, as it looks on WhatsApp
+      </Link>
       {status && (
         <ul className="space-y-1 text-xs text-muted-foreground">
           <li>

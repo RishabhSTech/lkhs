@@ -6,6 +6,7 @@ import { handleGuestMessage } from "@/lib/whatsapp/guest";
 import { describeWhatsAppWebhook, parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
+import { answerPreviewRequest } from "@/lib/whatsapp/preview-requests";
 
 // The assistant may look things up a few times before it answers.
 export const maxDuration = 60;
@@ -111,9 +112,11 @@ export async function POST(request: Request) {
     }
 
     const text = message.text;
+    const replyId = message.replyId;
     // Reply after Meta has its 200, so a slow answer never makes Meta retry.
     after(async () => {
       try {
+        if (await answerPreviewRequest(member, text, replyId)) return;
         const reply = text
           ? await handleTeamMessage(member, text)
           : "I can only read text messages for now. Please type it out.";

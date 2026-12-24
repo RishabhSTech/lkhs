@@ -454,3 +454,38 @@ export async function getApprovedTemplateNames(): Promise<Set<string> | null> {
     return null;
   }
 }
+
+export type WhatsAppTemplateComponent = {
+  type: string;
+  format?: string;
+  text?: string;
+  buttons?: { type?: string; text?: string }[];
+};
+
+export type WhatsAppTemplate = {
+  name: string;
+  status: string;
+  language: string;
+  category?: string;
+  components: WhatsAppTemplateComponent[];
+};
+
+/** Every template on the account with its words and buttons, whatever its review status. Not cached. */
+export async function getMessageTemplates(): Promise<WhatsAppTemplate[] | null> {
+  const config = getWhatsAppConfig();
+  const accountId = process.env.WHATSAPP_BUSINESS_ACCOUNT_ID?.trim();
+  if (!config || !accountId) return null;
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${config.graphVersion}/${accountId}/message_templates?fields=name,status,language,category,components&limit=200`,
+      { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(15_000) },
+    );
+    const data = (await res.json().catch(() => null)) as { data?: Partial<WhatsAppTemplate>[] } | null;
+    if (!res.ok || !data?.data) return null;
+    return data.data
+      .filter((t): t is WhatsAppTemplate => Boolean(t.name && t.status))
+      .map((t) => ({ ...t, components: t.components ?? [], language: t.language ?? "en" }));
+  } catch {
+    return null;
+  }
+}

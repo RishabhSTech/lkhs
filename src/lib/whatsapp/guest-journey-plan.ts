@@ -41,3 +41,44 @@ export function mapLink(args: { latitude: number | null; longitude: number | nul
   }
   return `https://maps.google.com/?q=${encodeURIComponent(args.address)}`;
 }
+
+/** What a journey template's blanks are filled from. Saved pieces may be missing. */
+export type JourneyInputs = {
+  name: string;
+  home: string;
+  /** Already written out, e.g. "Sat 27 Dec". */
+  arrives: string;
+  leaves: string;
+  guests: number;
+  code: string;
+  /** The home's check-out time, e.g. "10 AM". */
+  checkout: string;
+  /** A map link built from the home's address, used when no location is saved. */
+  mapLink: string;
+  location?: string | null;
+  wifi?: string | null;
+  hostContact?: string | null;
+  goodToKnow?: string | null;
+};
+
+/** The blanks of each journey template, in the order the templates were submitted to Meta. */
+export function journeyParams(step: JourneyStep, i: JourneyInputs): string[] {
+  switch (step) {
+    case "BOOKING_CONFIRMED":
+      return [i.name, i.home, i.arrives, i.leaves, String(i.guests), i.code, i.checkout];
+    case "CHECKIN_DETAILS":
+      return [
+        i.home,
+        i.name,
+        i.location || i.mapLink,
+        i.wifi || "Your host will share it with you at check-in",
+        i.hostContact || "The Lime Kraft Stays team, right here on this number",
+        i.goodToKnow ||
+          `Check-out is by ${i.checkout}. Please treat the home as your own, and let us know if you need anything at all.`,
+      ];
+    case "SETTLED_IN":
+      return [i.name, i.home];
+    case "CHECKOUT_REMINDER":
+      return [i.name, i.home, i.checkout];
+  }
+}
