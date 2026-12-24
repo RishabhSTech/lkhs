@@ -5,7 +5,7 @@
  * templates read from Meta and the sample booking.
  */
 import type { WhatsAppTemplate } from "@/lib/whatsapp/client";
-import { formatAlertForWhatsApp } from "@/lib/whatsapp/alert-format";
+import { TEAM_NOTICE_BODY, formatAlertForWhatsApp } from "@/lib/whatsapp/alert-format";
 import {
   CLEANING_SLOTS,
   GUEST_COPY,
@@ -234,6 +234,16 @@ export function buildTeamPreviews(args: { plan: string; morning: string; s: Prev
   const site = "Site code" as const;
   return [
     { id: "morning", audience: team, title: "8 AM summary", when: "Every day at 8 AM, to you, Priya and Aashish (today's real bookings)", editIn: site, body: args.morning },
+    {
+      id: "team_notice",
+      audience: team,
+      title: "Update notice (when the chat has been quiet for a day)",
+      when: "Outside the 24-hour window; tapping Show update brings the full message",
+      editIn: "WhatsApp Manager",
+      templateName: "lks_team_notice",
+      body: fillTemplate(TEAM_NOTICE_BODY, ["🌙 Tomorrow's plan · Fri 26 Dec"]),
+      buttons: [{ id: "show_update", title: "Show update" }],
+    },
     { id: "plan", audience: team, title: "9 PM plan for tomorrow", when: "Every day at 9 PM, to Priya and Aashish (tomorrow's real bookings)", editIn: site, body: args.plan },
     {
       id: "alert_booking",
@@ -270,10 +280,12 @@ export function buildTeamPreviews(args: { plan: string; morning: string; s: Prev
       editIn: site,
       body: [
         "🛎️ *Cleaning requested*",
-        `${args.s.guestName} at ${args.s.home} (${args.s.code}), ${displayPhone(args.s.guestPhone)}`,
-        "Today, 10 AM to 12 PM.",
         "",
-        "Please follow up with the guest from your own phone.",
+        `👤 ${args.s.guestName} · ${displayPhone(args.s.guestPhone)}`,
+        `🏠 ${args.s.home} · ${args.s.code}`,
+        "📝 Today, 10 AM to 12 PM.",
+        "",
+        "_Please follow up with the guest from your own phone._",
       ].join("\n"),
     },
   ];

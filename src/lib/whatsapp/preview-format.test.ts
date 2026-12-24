@@ -138,8 +138,8 @@ describe("previewForTap", () => {
 describe("team previews and labels", () => {
   it("builds the team messages and labels them", () => {
     const team = buildTeamPreviews({ plan: "plan", morning: "morning", s: sample });
-    expect(team.map((t) => t.id)).toEqual(["morning", "plan", "alert_booking", "guest_forward", "guest_request"]);
-    expect(team[2].body).toContain("https://www.limekraftstays.com/admin/reservations?code=LK-2026SAMPLE");
+    expect(team.map((t) => t.id)).toEqual(["morning", "team_notice", "plan", "alert_booking", "guest_forward", "guest_request"]);
+    expect(team[3].body).toContain("https://www.limekraftstays.com/admin/reservations?code=LK-2026SAMPLE");
     expect(previewLabel({ ...team[0], status: "PENDING" }, 1, 5)).toContain("in Meta's review");
   });
 });

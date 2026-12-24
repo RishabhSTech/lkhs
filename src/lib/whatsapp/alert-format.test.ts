@@ -21,12 +21,13 @@ describe("formatAlertForWhatsApp", () => {
     expect(text).toBe(
       [
         "🔔 *New booking confirmed*",
+        "",
         "Asha booked Milano · LK-2026ABC123",
         "",
-        "Dates: 24 Dec 2026 → 26 Dec 2026 (2 nights)",
-        "Phone: 9876543210",
+        "• Dates: 24 Dec 2026 → 26 Dec 2026 (2 nights)",
+        "• Phone: 9876543210",
         "",
-        "https://www.limekraftstays.com/admin/reservations?code=LK-2026ABC123",
+        "🔗 https://www.limekraftstays.com/admin/reservations?code=LK-2026ABC123",
       ].join("\n"),
     );
   });

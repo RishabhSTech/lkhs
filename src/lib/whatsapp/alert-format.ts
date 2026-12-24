@@ -33,8 +33,17 @@ export function formatAlertForWhatsApp(alert: {
     .filter((line) => line && !/:\s*-$/.test(line));
   return [
     `🔔 *${alert.title}*`,
+    "",
     alert.body,
-    ...(details.length ? ["", ...details] : []),
-    ...(alert.absoluteLink ? ["", alert.absoluteLink] : []),
+    ...(details.length ? ["", ...details.map((d) => `• ${d}`)] : []),
+    ...(alert.absoluteLink ? ["", `🔗 ${alert.absoluteLink}`] : []),
   ].join("\n");
 }
+
+/**
+ * The words of the team notice template (lks_team_notice) as submitted to
+ * Meta: sent outside a team member's 24-hour window, with a "Show update"
+ * button that brings the full, formatted message.
+ */
+export const TEAM_NOTICE_BODY =
+  "🔔 There's a new update from Lime Kraft Stays: *{{1}}*\n\nTap *Show update* below to read the full details.";
