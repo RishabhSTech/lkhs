@@ -46,4 +46,4 @@ export function formatAlertForWhatsApp(alert: {
  * button that brings the full, formatted message.
  */
 export const TEAM_NOTICE_BODY =
-  "🔔 There's a new update from Lime Kraft Stays: *{{1}}*\n\nTap *Show update* below to read the full details.";
+  "🔔 Booking update for your Lime Kraft Stays property: *{{1}}*\n\nTap *Show update* below to see the full booking details.";
