@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getApprovedTemplateNames, flattenTemplateParam, sendWhatsAppTemplate } from "@/lib/whatsapp/client";
 import { dayLabel, shortHomeName, shortTime } from "@/lib/whatsapp/digest-format";
 import { JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
-import { dueSteps, indiaClock, mapLink } from "@/lib/whatsapp/guest-journey-plan";
+import { dueSteps, indiaClock, journeyParams, mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName } from "@/lib/whatsapp/guest-link";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { teamTemplateLanguage } from "@/lib/whatsapp/team";
@@ -124,34 +124,19 @@ type JourneyBooking = {
 };
 
 async function paramsFor(step: JourneyStep, b: JourneyBooking): Promise<string[]> {
-  const home = shortHomeName(b.property.name);
-  const name = firstName(b.guest.name);
-  const checkout = shortTime(b.property.checkOutBy);
-  switch (step) {
-    case "BOOKING_CONFIRMED":
-      return [
-        name,
-        home,
-        dayLabel(toISODate(b.checkIn), true),
-        dayLabel(toISODate(b.checkOut), true),
-        String(b.adults + b.children),
-        b.code,
-        checkout,
-      ];
-    case "CHECKIN_DETAILS": {
-      const saved = await savedPieces(b.propertyId);
-      return [
-        home,
-        name,
-        saved.LOCATION ?? mapLink({ latitude: b.property.latitude, longitude: b.property.longitude, address: `${b.property.addressLine}, ${b.property.city}` }),
-        saved.WIFI ?? "Your host will share it with you at check-in",
-        saved.HOST_CONTACT ?? "The Lime Kraft Stays team, right here on this number",
-        saved.GOOD_TO_KNOW ?? `Check-out is by ${checkout}. Please treat the home as your own, and let us know if you need anything at all.`,
-      ];
-    }
-    case "SETTLED_IN":
-      return [name, home];
-    case "CHECKOUT_REMINDER":
-      return [name, home, checkout];
-  }
+  const saved: Saved = step === "CHECKIN_DETAILS" ? await savedPieces(b.propertyId) : {};
+  return journeyParams(step, {
+    name: firstName(b.guest.name),
+    home: shortHomeName(b.property.name),
+    arrives: dayLabel(toISODate(b.checkIn), true),
+    leaves: dayLabel(toISODate(b.checkOut), true),
+    guests: b.adults + b.children,
+    code: b.code,
+    checkout: shortTime(b.property.checkOutBy),
+    mapLink: mapLink({ latitude: b.property.latitude, longitude: b.property.longitude, address: `${b.property.addressLine}, ${b.property.city}` }),
+    location: saved.LOCATION,
+    wifi: saved.WIFI,
+    hostContact: saved.HOST_CONTACT,
+    goodToKnow: saved.GOOD_TO_KNOW,
+  });
 }
