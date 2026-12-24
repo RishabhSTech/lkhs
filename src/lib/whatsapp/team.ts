@@ -102,15 +102,17 @@ async function record(
 export async function sendToTeamMember(
   member: Pick<WhatsAppTeamMember, "id" | "phone">,
   text: string,
-  options: { windowOpen?: boolean } = {},
+  options: { windowOpen?: boolean; keepText?: boolean } = {},
 ): Promise<WhatsAppSendResult> {
   const windowOpen = options.windowOpen ?? (await isCustomerServiceWindowOpen(member.phone));
+  // A message carrying what a guest wrote is sent but not kept in the log.
+  const kept = (body: string) => (options.keepText === false ? "[guest message passed on, not kept]" : body);
 
   if (windowOpen) {
     let last: WhatsAppSendResult = { status: "LOGGED" };
     for (const part of splitForWhatsApp(text)) {
       last = await sendWhatsAppText(member.phone, part);
-      await record(member, "TEXT", part, last);
+      await record(member, "TEXT", kept(part), last);
       if (last.status === "FAILED") break;
     }
     if (last.status === "FAILED") {
@@ -121,7 +123,7 @@ export async function sendToTeamMember(
 
   const param = flattenTemplateParam(text);
   const result = await sendWhatsAppTemplate(member.phone, teamTemplateName(), teamTemplateLanguage(), [param]);
-  await record(member, "TEMPLATE", param, result);
+  await record(member, "TEMPLATE", kept(param), result);
   if (result.status === "FAILED") {
     console.error(`[whatsapp] template to ${maskPhone(member.phone)} failed: ${result.error}`);
   }

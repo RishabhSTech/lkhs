@@ -87,18 +87,6 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
         create: { reservationId: b.id, step, status: result.status, error: result.error ?? null },
         update: { status: result.status, error: result.error ?? null, attempts: { increment: 1 } },
       });
-      await db.whatsAppMessage.create({
-        data: {
-          waMessageId: result.waMessageId ?? null,
-          phone,
-          direction: "OUTBOUND",
-          kind: "GUEST_TEMPLATE",
-          // The check-in message carries the Wi-Fi password and house code, so its values aren't kept in the log.
-          body: (step === "CHECKIN_DETAILS" ? `${template} for ${b.code}` : `${template} for ${b.code}: ${params.join(" | ")}`).slice(0, 2000),
-          status: result.status,
-          error: result.error ?? null,
-        },
-      });
       if (result.status === "FAILED") {
         failed += 1;
         console.error(`[whatsapp] ${template} to ${maskPhone(phone)} for ${b.code} failed: ${result.error}`);

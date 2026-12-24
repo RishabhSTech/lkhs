@@ -4,9 +4,10 @@ import { db } from "@/lib/db";
 import { handleTeamMessage } from "@/lib/whatsapp/assistant";
 import { handleGuestMessage } from "@/lib/whatsapp/guest";
 import { describeWhatsAppWebhook, parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
-import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
 import { answerPreviewRequest } from "@/lib/whatsapp/preview-requests";
+import { isNewGuestMessage } from "@/lib/whatsapp/guest-memory";
 
 // The assistant may look things up a few times before it answers.
 export const maxDuration = 60;
@@ -20,9 +21,10 @@ export const maxDuration = 60;
  * wrongly signed calls are refused, and with no secret set everything is.
  *
  * Team members - site users with a WhatsApp team role and a saved phone -
- * get the assistant. Anyone else (guests who still have the old business
- * number) gets one fixed holding reply a day, and their message is passed to
- * the team; the assistant never answers them.
+ * get the assistant, and their messages are kept for its memory. Anyone else
+ * (guests) gets their automatic reply and their message is passed to the
+ * team on WhatsApp; guests' messages are never stored or logged, and the
+ * assistant never answers them.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -79,12 +81,28 @@ export async function POST(request: Request) {
     const phone = normalizeWhatsAppPhone(message.from) ?? message.from;
     const member = await findTeamMemberByPhone(phone);
 
+    if (!member) {
+      // Guests' messages are never stored or logged: they go straight to the
+      // team on WhatsApp. Only a keyed hash of the message id is kept for a day,
+      // so a webhook Meta re-sends is answered once.
+      if (!(await isNewGuestMessage(message.waMessageId))) continue;
+      const guest = { phone, text: message.text, type: message.type, profileName: message.profileName, replyId: message.replyId };
+      after(async () => {
+        try {
+          await handleGuestMessage(guest);
+        } catch {
+          console.error("[whatsapp] handling a guest message failed");
+        }
+      });
+      continue;
+    }
+
     try {
       await db.whatsAppMessage.create({
         data: {
           waMessageId: message.waMessageId,
           phone,
-          userId: member?.id ?? null,
+          userId: member.id,
           direction: "INBOUND",
           kind: message.type,
           body: message.text ?? `[${message.type}]`,
@@ -96,19 +114,6 @@ export async function POST(request: Request) {
       // Meta re-sends a webhook it thinks we missed: answer each message once.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
       throw error;
-    }
-
-    if (!member) {
-      console.info(`[whatsapp] message from ${maskPhone(phone)}, not on the team; holding reply and passed to the team`);
-      const guest = { phone, text: message.text, type: message.type, profileName: message.profileName, replyId: message.replyId };
-      after(async () => {
-        try {
-          await handleGuestMessage(guest);
-        } catch (error) {
-          console.error("[whatsapp] handling a guest message failed", error);
-        }
-      });
-      continue;
     }
 
     const text = message.text;
