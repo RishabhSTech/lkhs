@@ -99,7 +99,7 @@ export async function POST(request: Request) {
 
     if (!member) {
       console.info(`[whatsapp] message from ${maskPhone(phone)}, not on the team; holding reply and passed to the team`);
-      const guest = { phone, text: message.text, type: message.type, profileName: message.profileName };
+      const guest = { phone, text: message.text, type: message.type, profileName: message.profileName, replyId: message.replyId };
       after(async () => {
         try {
           await handleGuestMessage(guest);

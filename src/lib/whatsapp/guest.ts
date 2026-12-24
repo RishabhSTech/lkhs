@@ -4,6 +4,8 @@ import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
 import { shortHomeName } from "@/lib/whatsapp/digest-format";
 import { findBookingCode, linkedReply } from "@/lib/whatsapp/guest-link";
+import { readGuestChoice } from "@/lib/whatsapp/guest-copy";
+import { handleGuestChoice } from "@/lib/whatsapp/guest-flow";
 import { parseISODate } from "@/lib/dates";
 import { getDigestMembers } from "@/lib/whatsapp/digest";
 import { GUEST_HOLDING_REPLY, displayPhone, formatGuestForward, shouldSendHoldingReply } from "@/lib/whatsapp/guest-format";
@@ -20,8 +22,9 @@ export async function handleGuestMessage(message: {
   text: string | null;
   type: string;
   profileName?: string;
+  replyId?: string;
 }): Promise<void> {
-  const { phone, text, type, profileName } = message;
+  const { phone, text, type, profileName, replyId } = message;
   const name = profileName ?? null;
 
   const link = await linkBooking(phone, text);
@@ -37,6 +40,21 @@ export async function handleGuestMessage(message: {
       status: "DELIVERED",
     },
   });
+
+  // A guest with a current booking tapping one of the bot's buttons gets its own answer.
+  if (link && link.result !== "other") {
+    const choice = readGuestChoice(replyId, text);
+    if (choice) {
+      const handled = await handleGuestChoice(phone, {
+        reservationId: link.reservationId,
+        code: link.code,
+        home: link.home,
+        guestName: link.guestName,
+        propertyId: link.propertyId,
+      }, choice);
+      if (handled) return;
+    }
+  }
 
   let replyNote: string | null = null;
 
@@ -89,6 +107,7 @@ async function sendGuestReply(phone: string, body: string) {
 
 type BookingLink = {
   reservationId: string;
+  propertyId: string;
   guestId: string;
   code: string;
   home: string;
@@ -116,6 +135,7 @@ async function linkBooking(phone: string, text: string | null): Promise<BookingL
         id: true,
         code: true,
         status: true,
+        propertyId: true,
         checkOut: true,
         guest: { select: { id: true, name: true, phone: true } },
         property: { select: { name: true } },
@@ -126,13 +146,14 @@ async function linkBooking(phone: string, text: string | null): Promise<BookingL
       const saved = normalizeWhatsAppPhone(r.guest.phone);
       if (!saved) {
         await db.guest.update({ where: { id: r.guest.id }, data: { phone: `+${phone}` } });
-        return { reservationId: r.id, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "saved", summary: `${r.code}, ${home} (number now saved on the booking)` };
+        return { reservationId: r.id, propertyId: r.propertyId, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "saved", summary: `${r.code}, ${home} (number now saved on the booking)` };
       }
       if (saved === phone) {
-        return { reservationId: r.id, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "same", summary: `${r.code}, ${home}` };
+        return { reservationId: r.id, propertyId: r.propertyId, guestId: r.guest.id, code: r.code, home, guestName: r.guest.name, result: "same", summary: `${r.code}, ${home}` };
       }
       return {
         reservationId: r.id,
+        propertyId: r.propertyId,
         guestId: r.guest.id,
         code: r.code,
         home,
@@ -145,11 +166,11 @@ async function linkBooking(phone: string, text: string | null): Promise<BookingL
 
   const upcoming = await db.reservation.findMany({
     where: { status: { in: LIVE }, checkOut: { gte: today }, guest: { phone: { not: null } } },
-    select: { id: true, code: true, guest: { select: { id: true, name: true, phone: true } }, property: { select: { name: true } } },
+    select: { id: true, code: true, propertyId: true, guest: { select: { id: true, name: true, phone: true } }, property: { select: { name: true } } },
     orderBy: { checkIn: "asc" },
   });
   const match = upcoming.find((r) => normalizeWhatsAppPhone(r.guest.phone) === phone);
   if (!match) return null;
   const home = shortHomeName(match.property.name);
-  return { reservationId: match.id, guestId: match.guest.id, code: match.code, home, guestName: match.guest.name, result: "known", summary: `${match.code}, ${home}` };
+  return { reservationId: match.id, propertyId: match.propertyId, guestId: match.guest.id, code: match.code, home, guestName: match.guest.name, result: "known", summary: `${match.code}, ${home}` };
 }

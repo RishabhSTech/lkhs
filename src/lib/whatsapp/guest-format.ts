@@ -5,7 +5,7 @@
  * follow up and passes the message on to the team.
  */
 export const GUEST_HOLDING_REPLY =
-  "Thank you for messaging Lime Kraft Stays. Our team has your message and will get back to you shortly by call or WhatsApp.";
+  "Thank you for reaching out to Lime Kraft Stays! Our team has received your message and will get back to you very shortly. We look forward to helping you.";
 
 /** One holding reply per guest per day, so a guest who sends several lines gets it once. */
 export const GUEST_REPLY_GAP_MS = 24 * 60 * 60 * 1000;

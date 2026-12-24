@@ -304,6 +304,12 @@ enum PropertyGuestMessageKind {
   CHECK_IN
   CHECK_OUT
   HOUSE_RULES
+  // Short pieces the automatic guest messages fill in.
+  LOCATION
+  WIFI
+  HOST_CONTACT
+  GOOD_TO_KNOW
+  LOCAL_TIPS
 }
 
 model PropertyGuestMessage {
@@ -1274,4 +1280,20 @@ model WhatsAppPendingAction {
   summary   String
   expiresAt DateTime
   createdAt DateTime @default(now())
+}
+
+// One row per automatic WhatsApp message a guest's booking has had (or tried):
+// the booking confirmation, check-in details, settled-in menu and check-out
+// reminder. Stops the same step going out twice.
+model GuestJourneyMessage {
+  id            String   @id @default(cuid())
+  reservationId String
+  step          String
+  status        String
+  error         String?
+  attempts      Int      @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([reservationId, step])
 }

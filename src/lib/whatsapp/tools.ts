@@ -24,11 +24,16 @@ import type { WhatsAppTeamMember } from "@/lib/whatsapp/team";
 const LIVE_STATUSES: ReservationStatus[] = ["PENDING", "CONFIRMED", "COMPLETED"];
 const SOURCES = ["DIRECT", "AIRBNB", "BOOKING_COM", "AGODA", "OTHER"] as const;
 export const PENDING_ACTION_MINUTES = 30;
-const MESSAGE_KINDS = ["CHECK_IN", "CHECK_OUT", "HOUSE_RULES"] as const satisfies readonly PropertyGuestMessageKind[];
+const MESSAGE_KINDS = ["CHECK_IN", "CHECK_OUT", "HOUSE_RULES", "LOCATION", "WIFI", "HOST_CONTACT", "GOOD_TO_KNOW", "LOCAL_TIPS"] as const satisfies readonly PropertyGuestMessageKind[];
 export const MESSAGE_KIND_LABELS: Record<PropertyGuestMessageKind, string> = {
   CHECK_IN: "check-in message",
   CHECK_OUT: "check-out message",
   HOUSE_RULES: "house rules",
+  LOCATION: "location link",
+  WIFI: "Wi-Fi details",
+  HOST_CONTACT: "host contact",
+  GOOD_TO_KNOW: "good-to-know note",
+  LOCAL_TIPS: "local tips",
 };
 
 const SOURCE_LABELS: Record<BookingSource, string> = {
@@ -184,7 +189,7 @@ export const TEAM_TOOLS: Anthropic.Tool[] = [
   {
     name: "get_guest_message",
     description:
-      "The saved check-in message, check-out message or house rules for a home, ready to forward to a guest. Leave kind out to get all three. When nothing is saved yet it says so and gives what the site's listing has instead.",
+      "The saved check-in message, check-out message, house rules, location link, Wi-Fi details, host contact, good-to-know note or local tips for a home. The last five fill the automatic guest WhatsApp messages. Leave kind out to get all of them. When nothing is saved yet it says so and gives what the site's listing has instead.",
     input_schema: {
       type: "object",
       properties: {
@@ -198,7 +203,7 @@ export const TEAM_TOOLS: Anthropic.Tool[] = [
   {
     name: "propose_guest_message",
     description:
-      "Prepares a check-in message, check-out message or house rules for a home to be saved (replacing the saved one). Use the team member's text exactly as they sent it. Saves it as waiting for their YES; nothing is saved until they reply YES.",
+      "Prepares a check-in message, check-out message, house rules, location link, Wi-Fi details (network and password), host contact (name and phone), good-to-know note or local tips for a home to be saved (replacing the saved one). The last five fill the automatic guest WhatsApp messages, so keep each one short. Use the team member's text exactly as they sent it. Saves it as waiting for their YES; nothing is saved until they reply YES.",
     input_schema: {
       type: "object",
       properties: {
@@ -569,7 +574,11 @@ export async function runTeamTool(name: string, input: unknown, ctx: ToolContext
               ? listing.houseRules ?? undefined
               : k === "CHECK_IN"
                 ? `Check-in ${listing.checkInFrom ?? "2:00 pm"} to ${listing.checkInTo ?? "9:00 pm"}. Address: ${listing.addressLine}.`
-                : `Check-out by ${listing.checkOutBy ?? "11:00 am"}.`;
+                : k === "CHECK_OUT"
+                  ? `Check-out by ${listing.checkOutBy ?? "11:00 am"}.`
+                  : k === "LOCATION"
+                    ? `Not saved yet. Guests get a map link from the listing address: ${listing.addressLine}.`
+                    : "Not saved yet.";
           return { kind: MESSAGE_KIND_LABELS[k], saved: false, from_site_listing: fromListing };
         }),
       };
