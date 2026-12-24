@@ -5,7 +5,7 @@ import { handleTeamMessage } from "@/lib/whatsapp/assistant";
 import { handleGuestMessage } from "@/lib/whatsapp/guest";
 import { describeWhatsAppWebhook, parseWhatsAppWebhook, verifyWhatsAppSignature } from "@/lib/whatsapp/client";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
-import { findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
+import { answerShowUpdate, findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
 import { answerPreviewRequest } from "@/lib/whatsapp/preview-requests";
 import { isNewGuestMessage } from "@/lib/whatsapp/guest-memory";
 
@@ -122,6 +122,7 @@ export async function POST(request: Request) {
     after(async () => {
       try {
         if (await answerPreviewRequest(member, text, replyId)) return;
+        if (await answerShowUpdate(member, text)) return;
         const reply = text
           ? await handleTeamMessage(member, text)
           : "I can only read text messages for now. Please type it out.";

@@ -54,11 +54,20 @@ describe("buildGuestPreviews", () => {
     ]);
   });
 
-  it("shows the live template alone once Meta has the new wording", () => {
-    const same = { ...settled, status: "APPROVED", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
-    const p = buildGuestPreviews([same], sample).find((x) => x.id === "journey_settled_in");
+  it("shows the newer template alone once Meta approves it", () => {
+    const next = { ...settled, name: "lks_settled_in_v2", status: "APPROVED", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
+    const p = buildGuestPreviews([settled, next], sample).find((x) => x.id === "journey_settled_in");
     expect(p?.status).toBe("APPROVED");
+    expect(p?.templateName).toBe("lks_settled_in_v2");
     expect(p?.live).toBeUndefined();
+  });
+
+  it("shows the newer template in review with what guests get now underneath", () => {
+    const next = { ...settled, name: "lks_settled_in_v2", status: "PENDING", components: [{ type: "BODY", text: TEMPLATE_DRAFTS.SETTLED_IN.body }] };
+    const p = buildGuestPreviews([settled, next], sample).find((x) => x.id === "journey_settled_in");
+    expect(p?.status).toBe("PENDING");
+    expect(p?.body).toContain("settling in beautifully at *Gather Villa*!");
+    expect(p?.live?.templateName).toBe("lks_settled_in");
   });
 
   it("shows a template that isn't on the account as new wording with nothing live", () => {
@@ -83,7 +92,7 @@ describe("buildGuestPreviews", () => {
     expect(p?.body).toContain("🔑 *How to check in*\nSelf check-in. Collect the key from the guard.");
     expect(p?.body).toContain("🚪 *House code:* 4321");
     expect(p?.body).toContain("📞 *Your hosts*\nPriya: 98765 43210");
-    expect(p?.body).toContain("Network: GatherVilla\nPassword: pass1234");
+    expect(p?.body).toContain("Network: GatherVilla\n🔐 Password: pass1234");
     expect(p?.body).toContain("• Parking is in the basement.");
     expect(p?.body).not.toContain("{{");
   });
@@ -129,8 +138,8 @@ describe("previewForTap", () => {
 describe("team previews and labels", () => {
   it("builds the team messages and labels them", () => {
     const team = buildTeamPreviews({ plan: "plan", morning: "morning", s: sample });
-    expect(team.map((t) => t.id)).toEqual(["morning", "plan", "alert_booking", "guest_forward", "guest_request"]);
-    expect(team[2].body).toContain("https://www.limekraftstays.com/admin/reservations?code=LK-2026SAMPLE");
+    expect(team.map((t) => t.id)).toEqual(["morning", "team_notice", "plan", "alert_booking", "guest_forward", "guest_request"]);
+    expect(team[3].body).toContain("https://www.limekraftstays.com/admin/reservations?code=LK-2026SAMPLE");
     expect(previewLabel({ ...team[0], status: "PENDING" }, 1, 5)).toContain("in Meta's review");
   });
 });

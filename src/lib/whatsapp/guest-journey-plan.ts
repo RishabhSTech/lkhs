@@ -103,10 +103,12 @@ export function journeyParams(step: JourneyStep, i: JourneyInputs, blanks?: numb
         i.checkout,
         i.location || i.mapLink,
         i.checkInSteps || "Your host will meet you and help you settle in.",
-        i.houseCode || "Shared by your host when you arrive",
+        // The labels sit in the values: Meta reads "House code:" and "Password:" in a
+        // template's own words as a sign-in code message and won't take it as Utility.
+        `*House code:* ${i.houseCode || "Shared by your host when you arrive"}`,
         host,
         i.wifiName || i.wifi || AT_CHECK_IN,
-        i.wifiPassword || (!i.wifiName && i.wifi ? "Included in the Wi-Fi details above" : AT_CHECK_IN),
+        `Password: ${i.wifiPassword || (!i.wifiName && i.wifi ? "Included in the Wi-Fi details above" : AT_CHECK_IN)}`,
         i.goodToKnow || "Have a question about the home? Just ask, we're happy to help.",
       ];
     }

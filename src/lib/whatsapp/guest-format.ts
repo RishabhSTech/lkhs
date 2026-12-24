@@ -26,15 +26,15 @@ export function formatGuestForward(args: {
   /** What the guest was told automatically; the holding reply when left out. */
   replyNote?: string | null;
 }): string {
-  const who = args.name ? `${args.name}, ${displayPhone(args.phone)}` : displayPhone(args.phone);
   const what = args.text ? `"${args.text.trim()}"` : `[sent a ${args.type === "unsupported" ? "message the bot can't read" : args.type}]`;
   return [
-    "💬 *Guest message on the Lime Kraft Stays number*",
-    `From: ${who}`,
-    ...(args.booking ? [`Booking: ${args.booking}`] : []),
+    "💬 *Guest message*",
+    "",
+    `👤 ${args.name ? `${args.name} · ` : ""}${displayPhone(args.phone)}`,
+    ...(args.booking ? [`🏠 ${args.booking}`] : []),
     "",
     what,
     "",
-    `${args.replyNote ?? "They got an automatic reply that the team will get back to them."} Please call or message them from your own phone.`,
+    `_${args.replyNote ?? "They got an automatic reply that the team will get back to them."} Please call or message them from your own phone._`,
   ].join("\n");
 }

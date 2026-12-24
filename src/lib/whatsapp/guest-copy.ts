@@ -13,6 +13,19 @@ export const JOURNEY_TEMPLATES = {
   CHECKOUT_REMINDER: "lks_checkout_reminder",
 } as const;
 
+/**
+ * The same four messages with the newer wording (TEMPLATE_DRAFTS), submitted
+ * to Meta as new templates because a template under review can't be edited.
+ * The bot sends one of these once Meta approves it, and the first version
+ * until then.
+ */
+export const NEXT_JOURNEY_TEMPLATES: Record<keyof typeof JOURNEY_TEMPLATES, string> = {
+  BOOKING_CONFIRMED: "lks_booking_confirmed_v2",
+  CHECKIN_DETAILS: "lks_checkin_details_v2",
+  SETTLED_IN: "lks_settled_in_v2",
+  CHECKOUT_REMINDER: "lks_checkout_reminder_v2",
+};
+
 export type JourneyStep = keyof typeof JOURNEY_TEMPLATES;
 
 /** Buttons on the settled-in message and the check-out reminder, as guests see them. */
@@ -143,14 +156,14 @@ export const TEMPLATE_DRAFTS: Record<JourneyStep, TemplateDraft> = {
       "",
       "🔑 *How to check in*",
       "{{5}}",
-      "🚪 *House code:* {{6}}",
+      "🚪 {{6}}",
       "",
       "📞 *Your hosts*",
       "{{7}}",
       "",
       "🛜 *Wi-Fi*",
       "Network: {{8}}",
-      "Password: {{9}}",
+      "🔐 {{9}}",
       "",
       "*A few things to keep in mind* 🏡",
       "• Kindly keep noise low, especially after 10 PM.",
@@ -191,7 +204,6 @@ export const TEMPLATE_DRAFTS: Record<JourneyStep, TemplateDraft> = {
       "",
       "Before you leave, we kindly request you to:",
       "• Switch off all lights and ACs",
-      "• Wash the used utensils",
       "• Collect all your personal belongings",
       "• Return the keys as your host explained",
       "• Make sure the main door is properly locked",

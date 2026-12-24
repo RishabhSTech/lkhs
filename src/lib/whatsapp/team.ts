@@ -3,6 +3,7 @@ import type { RoleName } from "@prisma/client";
 import { db } from "@/lib/db";
 import {
   flattenTemplateParam,
+  getApprovedTemplateNames,
   sendWhatsAppTemplate,
   sendWhatsAppText,
   splitForWhatsApp,
@@ -10,6 +11,7 @@ import {
   type WhatsAppSendResult,
 } from "@/lib/whatsapp/client";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
+import { keepPendingTeamMessage, noticeHeadline, takePendingTeamMessages } from "@/lib/whatsapp/team-pending";
 
 /**
  * Who counts as "the team" on WhatsApp: site users with one of these roles
@@ -68,6 +70,14 @@ export function teamTemplateName() {
   return process.env.WHATSAPP_TEAM_TEMPLATE?.trim() || "lks_team_update";
 }
 
+/** The short notice with a "Show update" button, used outside the 24-hour window once Meta approves it. */
+export function teamNoticeTemplateName() {
+  return process.env.WHATSAPP_TEAM_NOTICE_TEMPLATE?.trim() || "lks_team_notice";
+}
+
+/** The notice template's button, as the team member taps it. */
+export const SHOW_UPDATE_BUTTON = "Show update";
+
 export function teamTemplateLanguage() {
   return process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "en";
 }
@@ -121,6 +131,20 @@ export async function sendToTeamMember(
     return last;
   }
 
+  // Outside the window: a short notice with a button, and the full message waits until it's tapped,
+  // so it arrives with its line breaks. Without the notice template or Redis, the old one-line template.
+  const notice = teamNoticeTemplateName();
+  const approved = await getApprovedTemplateNames();
+  if (approved?.has(notice) && (await keepPendingTeamMessage(member.phone, { text, keepText: options.keepText !== false }))) {
+    const headline = noticeHeadline(text);
+    const sent = await sendWhatsAppTemplate(member.phone, notice, teamTemplateLanguage(), [flattenTemplateParam(headline, 60)]);
+    await record(member, "TEMPLATE", kept(`Notice: ${headline}`), sent);
+    if (sent.status === "FAILED") {
+      console.error(`[whatsapp] notice to ${maskPhone(member.phone)} failed: ${sent.error}`);
+    }
+    return sent;
+  }
+
   const param = flattenTemplateParam(text);
   const result = await sendWhatsAppTemplate(member.phone, teamTemplateName(), teamTemplateLanguage(), [param]);
   await record(member, "TEMPLATE", kept(param), result);
@@ -148,4 +172,21 @@ export async function sendToWhatsAppTeam(
       console.error(`[whatsapp] send to ${maskPhone(member.phone)} threw`, error);
     }
   }
+}
+
+/**
+ * A team member tapping "Show update" on a notice gets every full message
+ * that was waiting for them. Returns false for any other message.
+ */
+export async function answerShowUpdate(member: Pick<WhatsAppTeamMember, "id" | "phone">, text: string | null): Promise<boolean> {
+  if (text?.trim().toLowerCase() !== SHOW_UPDATE_BUTTON.toLowerCase()) return false;
+  const waiting = await takePendingTeamMessages(member.phone);
+  if (!waiting.length) {
+    await sendToTeamMember(member, "You're all caught up, there's nothing new waiting for you right now. 🙂", { windowOpen: true });
+    return true;
+  }
+  for (const item of waiting) {
+    await sendToTeamMember(member, item.text, { windowOpen: true, keepText: item.keepText });
+  }
+  return true;
 }

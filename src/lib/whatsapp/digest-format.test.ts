@@ -11,7 +11,7 @@ describe("shortHomeName", () => {
 
 describe("moneyLine", () => {
   it("says an OTA stay has nothing to collect", () => {
-    expect(moneyLine({ paidOnline: true, via: "Airbnb" })).toBe("Paid through Airbnb, nothing to collect.");
+    expect(moneyLine({ paidOnline: true, via: "Airbnb" })).toBe("Paid through Airbnb, nothing to collect");
   });
   it("shows total, advance and what's left", () => {
     expect(moneyLine({ paidOnline: false, total: 12000, advance: 4000, toCollect: 8000 })).toBe(
@@ -38,18 +38,18 @@ describe("formatDailyDigest", () => {
       ],
       checkOuts: [{ home: "Wow Villa 4BHK", guest: "Neha", code: "LK-3", source: "Direct", nights: 3, guests: 6 }],
     });
-    expect(text.split("\n")[0]).toBe("🌙 *Lime Kraft Stays plan for Thu 24 Dec*");
-    expect(text).toContain("- Blue House 2BHK: Asha, 4 guests, 2 nights (LK-1, Direct)");
+    expect(text.split("\n")[0]).toBe("🌙 *Tomorrow's plan · Thu 24 Dec*");
+    expect(text).toContain("1. *Blue House 2BHK*\n    👤 Asha · 4 guests · 2 nights\n    🔖 LK-1 · Direct\n    💰 Total ₹10,000");
     expect(text).toContain("*collect ₹7,000*");
-    expect(text).toContain("To collect in all: *₹7,000*");
-    expect(text).toContain("- Wow Villa 4BHK: Neha (LK-3)");
-    expect(text.indexOf("Check-ins")).toBeLessThan(text.indexOf("Check-outs"));
+    expect(text).toContain("💰 *To collect in all: ₹7,000*");
+    expect(text).toContain("1. *Wow Villa 4BHK* · Neha · by 10 AM (LK-3)");
+    expect(text.indexOf("CHECK-INS")).toBeLessThan(text.indexOf("CHECK-OUTS"));
   });
 
   it("says plainly when nothing is happening", () => {
     const text = formatDailyDigest({ day: "2026-12-24", checkIns: [], checkOuts: [] });
-    expect(text).toContain("No check-ins.");
-    expect(text).toContain("No check-outs.");
+    expect(text).toContain("No check-ins tomorrow.");
+    expect(text).toContain("No check-outs tomorrow.");
     expect(text).not.toContain("To collect");
   });
 });
@@ -84,14 +84,14 @@ describe("formatMorningSummary", () => {
       staying: [{ home: "Blue House", guest: "Nilay", code: "LK-B", night: 2, nights: 10, checkOut: "2027-01-02" }],
       leaving: [{ home: "The Gather Villa", guest: "Raahil", code: "LK-C", source: "Booking.com", nights: 1, guests: 1, checkOutBy: "11:00 am" }],
     });
-    expect(text).toContain("☀️ *Good morning! Lime Kraft Stays today, Thu 24 Dec*");
-    expect(text).toContain("*Arriving (1)*");
-    expect(text).toContain("Blue House: Nilay, night 2 of 10, leaves 2 Jan (LK-B)");
-    expect(text).toContain("The Gather Villa: Raahil (LK-C), by 11 AM");
+    expect(text).toContain("☀️ *Good morning! Today at Lime Kraft Stays · Thu 24 Dec*");
+    expect(text).toContain("*ARRIVING (1)*");
+    expect(text).toContain("1. *Blue House* · Nilay · night 2 of 10 · leaves 2 Jan");
+    expect(text).toContain("1. *The Gather Villa* · Raahil · by 11 AM (LK-C)");
   });
   it("says so when a day is empty", () => {
     const text = formatMorningSummary({ day: "2026-12-24", arriving: [], staying: [], leaving: [] });
-    expect(text).toContain("Nobody arriving.");
-    expect(text).toContain("Nobody checking out.");
+    expect(text).toContain("Nobody arriving today.");
+    expect(text).toContain("Nobody checking out today.");
   });
 });

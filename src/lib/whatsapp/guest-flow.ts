@@ -31,12 +31,14 @@ async function say(phone: string, body: string) {
 async function tellHost(booking: GuestBooking, phone: string, headline: string, detail: string, urgent = false) {
   const text = [
     `🛎️ *${headline}*`,
-    `${booking.guestName} at ${booking.home} (${booking.code}), ${displayPhone(phone)}`,
-    detail,
     "",
-    "Please follow up with the guest from your own phone.",
+    `👤 ${booking.guestName} · ${displayPhone(phone)}`,
+    `🏠 ${booking.home} · ${booking.code}`,
+    detail ? `📝 ${detail}` : "",
+    "",
+    "_Please follow up with the guest from your own phone._",
   ]
-    .filter(Boolean)
+    .filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== ""))
     .join("\n");
   for (const member of await getDigestMembers()) {
     await sendToTeamMember(member, text, { keepText: false }).catch(() => console.error("[whatsapp] guest request alert failed"));

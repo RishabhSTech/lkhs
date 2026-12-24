@@ -5,13 +5,14 @@
  * templates read from Meta and the sample booking.
  */
 import type { WhatsAppTemplate } from "@/lib/whatsapp/client";
-import { formatAlertForWhatsApp } from "@/lib/whatsapp/alert-format";
+import { TEAM_NOTICE_BODY, formatAlertForWhatsApp } from "@/lib/whatsapp/alert-format";
 import {
   CLEANING_SLOTS,
   GUEST_COPY,
   HELP_TOPICS,
   JOURNEY_TEMPLATES,
   LIST_BUTTON,
+  NEXT_JOURNEY_TEMPLATES,
   TEMPLATE_DRAFTS,
   SOMETHING_ITEMS,
   choiceTitle,
@@ -155,23 +156,28 @@ export function buildGuestPreviews(templates: WhatsAppTemplate[], s: PreviewSamp
   const site = "Site code" as const;
 
   const journey = JOURNEY.map(({ step, title, when }) => {
-    const name = JOURNEY_TEMPLATES[step];
     const meta = { id: `journey_${step.toLowerCase()}`, audience: guest, title, when };
-    const live = find(name);
-    const liveBody = live?.components.find((c) => c.type.toUpperCase() === "BODY")?.text ?? null;
     const draft = TEMPLATE_DRAFTS[step];
-    const livePreview = live ? templatePreview(live, name, journeyParams(step, s, countTemplateBlanks(liveBody)), meta) : undefined;
-    if (livePreview && liveBody?.trim() === draft.body.trim()) return livePreview;
-    const params = journeyParams(step, s, countTemplateBlanks(draft.body));
+    const asSent = (name: string) => {
+      const t = find(name);
+      if (!t) return undefined;
+      const body = t.components.find((c) => c.type.toUpperCase() === "BODY")?.text ?? null;
+      return templatePreview(t, name, journeyParams(step, s, countTemplateBlanks(body)), meta);
+    };
+    const first = asSent(JOURNEY_TEMPLATES[step]);
+    const next = asSent(NEXT_JOURNEY_TEMPLATES[step]);
+    // Guests get the first version until Meta approves the newer one.
+    const inUse = next?.status === "APPROVED" ? undefined : first;
+    if (next) return { ...next, live: inUse };
     const preview: MessagePreview = {
       ...meta,
       editIn: "WhatsApp Manager",
-      templateName: name,
+      templateName: NEXT_JOURNEY_TEMPLATES[step],
       status: "NEW_WORDING",
-      body: fillTemplate(draft.body, params),
+      body: fillTemplate(draft.body, journeyParams(step, s, countTemplateBlanks(draft.body))),
       footer: draft.footer,
       buttons: draft.buttons?.map((t, i) => ({ id: buttonId(t, i), title: t })),
-      live: livePreview,
+      live: first,
     };
     return preview;
   });
@@ -228,6 +234,16 @@ export function buildTeamPreviews(args: { plan: string; morning: string; s: Prev
   const site = "Site code" as const;
   return [
     { id: "morning", audience: team, title: "8 AM summary", when: "Every day at 8 AM, to you, Priya and Aashish (today's real bookings)", editIn: site, body: args.morning },
+    {
+      id: "team_notice",
+      audience: team,
+      title: "Update notice (when the chat has been quiet for a day)",
+      when: "Outside the 24-hour window; tapping Show update brings the full message",
+      editIn: "WhatsApp Manager",
+      templateName: "lks_team_notice",
+      body: fillTemplate(TEAM_NOTICE_BODY, ["🌙 Tomorrow's plan · Fri 26 Dec"]),
+      buttons: [{ id: "show_update", title: "Show update" }],
+    },
     { id: "plan", audience: team, title: "9 PM plan for tomorrow", when: "Every day at 9 PM, to Priya and Aashish (tomorrow's real bookings)", editIn: site, body: args.plan },
     {
       id: "alert_booking",
@@ -264,10 +280,12 @@ export function buildTeamPreviews(args: { plan: string; morning: string; s: Prev
       editIn: site,
       body: [
         "🛎️ *Cleaning requested*",
-        `${args.s.guestName} at ${args.s.home} (${args.s.code}), ${displayPhone(args.s.guestPhone)}`,
-        "Today, 10 AM to 12 PM.",
         "",
-        "Please follow up with the guest from your own phone.",
+        `👤 ${args.s.guestName} · ${displayPhone(args.s.guestPhone)}`,
+        `🏠 ${args.s.home} · ${args.s.code}`,
+        "📝 Today, 10 AM to 12 PM.",
+        "",
+        "_Please follow up with the guest from your own phone._",
       ].join("\n"),
     },
   ];

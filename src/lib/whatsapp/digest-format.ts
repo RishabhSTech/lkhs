@@ -41,7 +41,7 @@ export type DigestData = {
 /** One line on money for an arriving guest: what we hold and what to take. */
 export function moneyLine(b: StayBalance | undefined): string {
   if (!b) return "";
-  if (b.paidOnline) return `Paid through ${b.via}, nothing to collect.`;
+  if (b.paidOnline) return `Paid through ${b.via}, nothing to collect`;
   const parts = [
     `Total ${formatINR(b.total)}`,
     `advance ${formatINR(b.advance)}`,
@@ -50,28 +50,50 @@ export function moneyLine(b: StayBalance | undefined): string {
   return `${parts.join(" · ")}${b.checkOta ? ` (check ${b.checkOta} in case it was paid online)` : ""}`;
 }
 
-export function formatDailyDigest(data: DigestData): string {
-  const lines = [`🌙 *Lime Kraft Stays plan for ${dayLabel(data.day, true)}*`, ""];
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-  lines.push(data.checkIns.length ? `🛬 *Check-ins (${data.checkIns.length})*, from 2 PM:` : "🛬 No check-ins.");
-  for (const s of data.checkIns) {
-    lines.push(
-      `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
-        s.nights === 1 ? "night" : "nights"
-      } (${s.code}, ${s.source})${s.idsMissing ? `, ID missing for ${s.idsMissing}` : ""}`,
-    );
-    const money = moneyLine(s.balance);
-    if (money) lines.push(`  ${money}`);
+/** One arriving booking as a short block: home in bold, then who, then money. */
+function arrivalBlock(s: DigestStay, n: number): string[] {
+  const lines = [
+    `${n}. *${s.home}*`,
+    `    👤 ${s.guest} · ${plural(s.guests, "guest", "guests")} · ${plural(s.nights, "night", "nights")}`,
+    `    🔖 ${s.code} · ${s.source}`,
+  ];
+  if (s.idsMissing) lines.push(`    🪪 ID missing for ${s.idsMissing}`);
+  const money = moneyLine(s.balance);
+  if (money) lines.push(`    💰 ${money}`);
+  return lines;
+}
+
+/** One leaving booking on one line. */
+function departureLine(s: DigestStay, n: number): string {
+  return `${n}. *${s.home}* · ${s.guest} · by ${shortTime(s.checkOutBy)} (${s.code})`;
+}
+
+function section(lines: string[], heading: string, empty: string, items: string[][]) {
+  lines.push("", "━━━━━━━━━━━━", "");
+  if (!items.length) {
+    lines.push(empty);
+    return;
   }
+  lines.push(heading, "");
+  items.forEach((block, i) => {
+    lines.push(...block);
+    if (i < items.length - 1) lines.push("");
+  });
+}
+
+export function formatDailyDigest(data: DigestData): string {
+  const lines = [`🌙 *Tomorrow's plan · ${dayLabel(data.day, true)}*`];
+
+  section(lines, `🛬 *CHECK-INS (${data.checkIns.length})* · from 2 PM`, "🛬 No check-ins tomorrow.", data.checkIns.map((s, i) => arrivalBlock(s, i + 1)));
 
   const toCollect = data.checkIns.reduce((sum, s) => sum + (s.balance && !s.balance.paidOnline ? s.balance.toCollect : 0), 0);
-  if (toCollect > 0) lines.push(`💰 To collect in all: *${formatINR(toCollect)}*`);
+  if (toCollect > 0) lines.push("", `💰 *To collect in all: ${formatINR(toCollect)}*`);
 
-  lines.push("");
-  lines.push(data.checkOuts.length ? `🧳 *Check-outs (${data.checkOuts.length})*:` : "🧳 No check-outs.");
-  for (const s of data.checkOuts) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
+  section(lines, `🧳 *CHECK-OUTS (${data.checkOuts.length})*`, "🧳 No check-outs tomorrow.", data.checkOuts.map((s, i) => [departureLine(s, i + 1)]));
 
-  lines.push("", "Have a good night, team! 🙌 Reply here to ask about a booking, add one, or record a payment.");
+  lines.push("", "━━━━━━━━━━━━", "", "Have a good night, team! 🙌", "_Reply here to ask about a booking, add one, or record a payment._");
   return lines.join("\n");
 }
 
@@ -95,30 +117,20 @@ export type MorningData = {
 
 /** The 8 AM message for the admins: who arrives, who stays on and who leaves today. */
 export function formatMorningSummary(data: MorningData): string {
-  const lines = [`☀️ *Good morning! Lime Kraft Stays today, ${dayLabel(data.day, true)}*`, ""];
+  const lines = [`☀️ *Good morning! Today at Lime Kraft Stays · ${dayLabel(data.day, true)}*`];
 
-  lines.push(data.arriving.length ? `🛬 *Arriving (${data.arriving.length})*, from 2 PM:` : "🛬 Nobody arriving.");
-  for (const s of data.arriving) {
-    lines.push(
-      `- ${s.home}: ${s.guest}, ${s.guests} ${s.guests === 1 ? "guest" : "guests"}, ${s.nights} ${
-        s.nights === 1 ? "night" : "nights"
-      } (${s.code}, ${s.source})${s.idsMissing ? `, ID missing for ${s.idsMissing}` : ""}`,
-    );
-    const money = moneyLine(s.balance);
-    if (money) lines.push(`  ${money}`);
-  }
+  section(lines, `🛬 *ARRIVING (${data.arriving.length})* · from 2 PM`, "🛬 Nobody arriving today.", data.arriving.map((s, i) => arrivalBlock(s, i + 1)));
 
-  lines.push("");
-  lines.push(data.staying.length ? `🛏️ *Staying on (${data.staying.length})*:` : "🛏️ Nobody staying on.");
-  for (const s of data.staying) {
-    lines.push(`- ${s.home}: ${s.guest}, night ${s.night} of ${s.nights}, leaves ${dayLabel(s.checkOut)} (${s.code})`);
-  }
+  section(
+    lines,
+    `🛏️ *STAYING ON (${data.staying.length})*`,
+    "🛏️ Nobody staying on.",
+    data.staying.map((s, i) => [`${i + 1}. *${s.home}* · ${s.guest} · night ${s.night} of ${s.nights} · leaves ${dayLabel(s.checkOut)}`]),
+  );
 
-  lines.push("");
-  lines.push(data.leaving.length ? `🧳 *Checking out (${data.leaving.length})*:` : "🧳 Nobody checking out.");
-  for (const s of data.leaving) lines.push(`- ${s.home}: ${s.guest} (${s.code}), by ${shortTime(s.checkOutBy)}`);
+  section(lines, `🧳 *CHECKING OUT (${data.leaving.length})*`, "🧳 Nobody checking out today.", data.leaving.map((s, i) => [departureLine(s, i + 1)]));
 
-  lines.push("", "Have a great day, team! 🙌 Reply here to ask about a booking or record a payment.");
+  lines.push("", "━━━━━━━━━━━━", "", "Have a great day, team! 🙌", "_Reply here to ask about a booking or record a payment._");
   return lines.join("\n");
 }
 
