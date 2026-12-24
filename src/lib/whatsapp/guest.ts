@@ -1,5 +1,4 @@
 import { db } from "@/lib/db";
-import { alertTeam } from "@/lib/notifications/alert";
 import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { indiaToday } from "@/lib/whatsapp/assistant-helpers";
 import { shortHomeName } from "@/lib/whatsapp/digest-format";
@@ -8,14 +7,16 @@ import { readGuestChoice } from "@/lib/whatsapp/guest-copy";
 import { handleGuestChoice } from "@/lib/whatsapp/guest-flow";
 import { parseISODate } from "@/lib/dates";
 import { getDigestMembers } from "@/lib/whatsapp/digest";
-import { GUEST_HOLDING_REPLY, displayPhone, formatGuestForward, shouldSendHoldingReply } from "@/lib/whatsapp/guest-format";
+import { GUEST_HOLDING_REPLY, formatGuestForward } from "@/lib/whatsapp/guest-format";
+import { holdingReplyDue } from "@/lib/whatsapp/guest-memory";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { sendToTeamMember } from "@/lib/whatsapp/team";
 
 /**
  * A message from someone who isn't on the team. The bot never answers it
- * with the assistant: it sends one fixed holding reply a day, keeps the
- * message in the admin's Messages, and passes it to the 9 PM plan's people.
+ * with the assistant: it sends one fixed holding reply a day (or the reply
+ * for a button they tapped) and passes the message to the 9 PM plan's
+ * people on WhatsApp. Nothing the guest wrote is stored or logged.
  */
 export async function handleGuestMessage(message: {
   phone: string;
@@ -28,18 +29,6 @@ export async function handleGuestMessage(message: {
   const name = profileName ?? null;
 
   const link = await linkBooking(phone, text);
-
-  await db.message.create({
-    data: {
-      reservationId: link?.reservationId ?? null,
-      guestId: link?.guestId ?? null,
-      channel: "WHATSAPP",
-      direction: "INBOUND",
-      subject: `WhatsApp from ${name ? `${name}, ` : ""}${displayPhone(phone)}`,
-      body: text ?? `[${type}]`,
-      status: "DELIVERED",
-    },
-  });
 
   // A guest with a current booking tapping one of the bot's buttons gets its own answer.
   if (link && link.result !== "other") {
@@ -63,45 +52,21 @@ export async function handleGuestMessage(message: {
     await sendGuestReply(phone, linkedReply({ guestName: link.guestName, home: link.home, code: link.code }));
     replyNote = "They got an automatic reply that this chat is linked to their booking.";
   } else {
-    const lastReply = await db.whatsAppMessage.findFirst({
-      where: { phone, direction: "OUTBOUND", kind: "GUEST_REPLY" },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    });
-    if (shouldSendHoldingReply(lastReply?.createdAt ?? null)) await sendGuestReply(phone, GUEST_HOLDING_REPLY);
+    if (await holdingReplyDue(phone)) await sendGuestReply(phone, GUEST_HOLDING_REPLY);
   }
 
   const forward = formatGuestForward({ phone, name, text, type, booking: link?.summary ?? null, replyNote });
   for (const member of await getDigestMembers()) {
-    await sendToTeamMember(member, forward).catch((error) =>
-      console.error(`[whatsapp] passing a guest message to ${maskPhone(member.phone)} failed`, error),
+    // The team member's copy is sent, not kept: the message log records only that a guest message was passed on.
+    await sendToTeamMember(member, forward, { keepText: false }).catch(() =>
+      console.error(`[whatsapp] passing a guest message to ${maskPhone(member.phone)} failed`),
     );
   }
-
-  await alertTeam({
-    type: "CHAT_INQUIRY",
-    title: "WhatsApp message from a guest",
-    body: `${name ? `${name} - ` : ""}${(text ?? `[${type}]`).slice(0, 120)}`,
-    severity: "WARNING",
-    link: "/admin/messages",
-    details: [`From: ${displayPhone(phone)}`, ...(link ? [`Booking: ${link.summary}`] : [])],
-  }).catch((error) => console.error("[whatsapp] guest alert failed", error));
 }
 
-/** Guests wrote first, so plain text is allowed inside their 24 hours. */
+/** Guests wrote first, so plain text is allowed inside their 24 hours. Not kept: guests' chats are never stored. */
 async function sendGuestReply(phone: string, body: string) {
   const result = await sendWhatsAppText(phone, body);
-  await db.whatsAppMessage.create({
-    data: {
-      waMessageId: result.waMessageId ?? null,
-      phone,
-      direction: "OUTBOUND",
-      kind: "GUEST_REPLY",
-      body,
-      status: result.status,
-      error: result.error ?? null,
-    },
-  });
   if (result.status === "FAILED") console.error(`[whatsapp] reply to guest ${maskPhone(phone)} failed: ${result.error}`);
 }
 

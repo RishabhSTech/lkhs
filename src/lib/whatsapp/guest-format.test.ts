@@ -1,16 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayPhone, formatGuestForward, shouldSendHoldingReply } from "./guest-format";
-
-describe("shouldSendHoldingReply", () => {
-  const now = new Date("2026-12-24T10:00:00Z");
-  it("replies the first time and again after a day", () => {
-    expect(shouldSendHoldingReply(null, now)).toBe(true);
-    expect(shouldSendHoldingReply(new Date("2026-12-23T09:59:00Z"), now)).toBe(true);
-  });
-  it("stays quiet within a day of the last reply", () => {
-    expect(shouldSendHoldingReply(new Date("2026-12-24T08:00:00Z"), now)).toBe(false);
-  });
-});
+import { displayPhone, formatGuestForward } from "./guest-format";
 
 describe("displayPhone", () => {
   it("spaces Indian numbers and prefixes others with +", () => {

@@ -7,13 +7,6 @@
 export const GUEST_HOLDING_REPLY =
   "Thank you for reaching out to Lime Kraft Stays! 🌿 A member of our team has your message and will get back to you very shortly. We look forward to helping you. 😊";
 
-/** One holding reply per guest per day, so a guest who sends several lines gets it once. */
-export const GUEST_REPLY_GAP_MS = 24 * 60 * 60 * 1000;
-
-export function shouldSendHoldingReply(lastReplyAt: Date | null, now = new Date()): boolean {
-  return !lastReplyAt || now.getTime() - lastReplyAt.getTime() >= GUEST_REPLY_GAP_MS;
-}
-
 /** International digits (919876543210) as +91 98765 43210 for Indian numbers, +digits otherwise. */
 export function displayPhone(digits: string): string {
   if (digits.length === 12 && digits.startsWith("91")) {

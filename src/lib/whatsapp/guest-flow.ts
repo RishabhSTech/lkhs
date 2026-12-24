@@ -18,11 +18,8 @@ import { sendToTeamMember } from "@/lib/whatsapp/team";
 
 export type GuestBooking = { reservationId: string; code: string; home: string; guestName: string; propertyId: string };
 
-async function record(phone: string, body: string, result: WhatsAppSendResult) {
-  if (result.status === "LOGGED") return;
-  await db.whatsAppMessage.create({
-    data: { waMessageId: result.waMessageId ?? null, phone, direction: "OUTBOUND", kind: "GUEST_REPLY", body, status: result.status, error: result.error ?? null },
-  });
+/** Guests' chats are never stored: only a failed send is noted in the server log, without its words. */
+async function record(phone: string, _body: string, result: WhatsAppSendResult) {
   if (result.status === "FAILED") console.error(`[whatsapp] reply to guest ${maskPhone(phone)} failed: ${result.error}`);
 }
 
@@ -42,7 +39,7 @@ async function tellHost(booking: GuestBooking, phone: string, headline: string, 
     .filter(Boolean)
     .join("\n");
   for (const member of await getDigestMembers()) {
-    await sendToTeamMember(member, text).catch((error) => console.error("[whatsapp] guest request alert failed", error));
+    await sendToTeamMember(member, text, { keepText: false }).catch(() => console.error("[whatsapp] guest request alert failed"));
   }
   await alertTeam({
     type: "CHAT_INQUIRY",
