@@ -56,6 +56,8 @@ export type JourneyInputs = {
   /** A map link built from the home's address, used when no location is saved. */
   mapLink: string;
   location?: string | null;
+  /** How to get in, e.g. "Self check-in. Collect the key from the guard." */
+  checkInSteps?: string | null;
   /** The older one-line Wi-Fi note, used when no Wi-Fi name is saved. */
   wifi?: string | null;
   wifiName?: string | null;
@@ -77,8 +79,9 @@ const AT_CHECK_IN = "Shared by your host at check-in";
 /**
  * The blanks of each journey template, in order. The check-in template has
  * two versions: the first one submitted (6 blanks, one Wi-Fi line) and the
- * one with Wi-Fi name, password and house code (8 blanks); pass how many
- * blanks the live template takes so the values land in the right places.
+ * fuller one with check-in steps, hosts, Wi-Fi name and password, house
+ * code and a line for the home (10 blanks); pass how many blanks the live template takes so the
+ * values land in the right places.
  */
 export function journeyParams(step: JourneyStep, i: JourneyInputs, blanks?: number): string[] {
   const host = i.hostContact || "The Lime Kraft Stays team, right here on this number";
@@ -97,12 +100,14 @@ export function journeyParams(step: JourneyStep, i: JourneyInputs, blanks?: numb
       return [
         i.name,
         i.home,
+        i.checkout,
         i.location || i.mapLink,
-        i.wifiName || i.wifi || AT_CHECK_IN,
-        i.wifiPassword || (!i.wifiName && i.wifi ? "Included in the Wi-Fi details above" : AT_CHECK_IN),
+        i.checkInSteps || "Your host will meet you and help you settle in.",
         i.houseCode || "Shared by your host when you arrive",
         host,
-        goodToKnow,
+        i.wifiName || i.wifi || AT_CHECK_IN,
+        i.wifiPassword || (!i.wifiName && i.wifi ? "Included in the Wi-Fi details above" : AT_CHECK_IN),
+        i.goodToKnow || "Have a question about the home? Just ask, we're happy to help.",
       ];
     }
     case "SETTLED_IN":

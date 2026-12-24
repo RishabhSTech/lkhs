@@ -42,8 +42,9 @@ describe("buildGuestPreviews", () => {
   it("shows the new wording, with what Meta has now underneath", () => {
     const p = previews.find((x) => x.id === "journey_settled_in");
     expect(p?.status).toBe("NEW_WORDING");
-    expect(p?.body).toContain("Hi Ananya, welcome home! 🌿");
-    expect(p?.body).toContain("at Gather Villa.");
+    expect(p?.body).toContain("Hi Ananya 👋");
+    expect(p?.body).toContain("settling in beautifully at *Gather Villa*!");
+    expect(p?.body).toContain("Team Lime Kraft Stays");
     expect(p?.buttons?.map((b) => b.id)).toEqual(["menu_cleaning", "menu_something", "menu_help", "menu_extend", "menu_tips"]);
     expect(p?.live?.body).toBe("Hi Ananya, we hope you're settling in well at Gather Villa!");
     expect(p?.live?.status).toBe("PENDING");
@@ -64,15 +65,26 @@ describe("buildGuestPreviews", () => {
     const p = previews.find((x) => x.id === "journey_booking_confirmed");
     expect(p?.status).toBe("NEW_WORDING");
     expect(p?.live).toBeUndefined();
-    expect(p?.body).toContain("🔖 Booking reference: LK-2026SAMPLE");
+    expect(p?.body).toContain("🔖 *Booking reference:* LK-2026SAMPLE");
   });
 
-  it("fills the new check-in wording with Wi-Fi name, password and house code", () => {
-    const withCodes = { ...sample, wifiName: "GatherVilla", wifiPassword: "pass1234", houseCode: "4321" };
+  it("fills the new check-in wording with the home's details", () => {
+    const withCodes = {
+      ...sample,
+      wifiName: "GatherVilla",
+      wifiPassword: "pass1234",
+      houseCode: "4321",
+      checkInSteps: "Self check-in. Collect the key from the guard.",
+      hostContact: "Priya: 98765 43210",
+      goodToKnow: "Parking is in the basement.",
+    };
     const p = buildGuestPreviews([], withCodes).find((x) => x.id === "journey_checkin_details");
-    expect(p?.body).toContain("📶 Wi-Fi name: GatherVilla");
-    expect(p?.body).toContain("🔐 Wi-Fi password: pass1234");
-    expect(p?.body).toContain("🔑 House code: 4321");
+    expect(p?.body).toContain("🕚 *Check-out:* 11 AM");
+    expect(p?.body).toContain("🔑 *How to check in*\nSelf check-in. Collect the key from the guard.");
+    expect(p?.body).toContain("🚪 *House code:* 4321");
+    expect(p?.body).toContain("📞 *Your hosts*\nPriya: 98765 43210");
+    expect(p?.body).toContain("Network: GatherVilla\nPassword: pass1234");
+    expect(p?.body).toContain("• Parking is in the basement.");
     expect(p?.body).not.toContain("{{");
   });
 
@@ -88,9 +100,9 @@ describe("buildGuestPreviews", () => {
     ]);
   });
 
-  it("gives the new check-in version eight values", () => {
-    expect(journeyParams("CHECKIN_DETAILS", sample)).toHaveLength(8);
-    expect(countTemplateBlanks(TEMPLATE_DRAFTS.CHECKIN_DETAILS.body)).toBe(8);
+  it("gives the new check-in version ten values", () => {
+    expect(journeyParams("CHECKIN_DETAILS", sample)).toHaveLength(10);
+    expect(countTemplateBlanks(TEMPLATE_DRAFTS.CHECKIN_DETAILS.body)).toBe(10);
   });
 
   it("includes the invite, the linked reply, the tap replies and the holding reply", () => {
