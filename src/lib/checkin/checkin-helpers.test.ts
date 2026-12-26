@@ -66,7 +66,8 @@ describe("guest details", () => {
       ok: false,
       error: "Enter the ID number.",
     });
-    expect(applyGuestFix({ idNumber: "2345 6789 0123" }, { name: "Ravi K", idType: "PASSPORT" }).ok).toBe(false);
+    // The kept number must still fit a changed ID type.
+    expect(applyGuestFix({ idNumber: "Z1234567" }, { name: "Ravi K", idType: "AADHAAR" }).ok).toBe(false);
   });
 
   it("spots the same ID however it's spaced", () => {
