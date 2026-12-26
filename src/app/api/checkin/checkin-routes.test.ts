@@ -100,32 +100,38 @@ describe("group digital check-in", () => {
 
   let sharedGuestId = "";
   let sharedEditToken = "";
+  const photo = (n: number) => `checkin/${reservationId}/0f8fad5b-d9cb-469f-a165-${String(n).padStart(12, "0")}.jpg`;
 
-  it("adds a group member from the share link and answers with a masked summary", async () => {
-    const res = await addGuest(req("POST", { name: "Kabir Shah", idType: "PASSPORT", idNumber: "z1234567" }), ctx({ code: share }));
+  it("adds a group member from the share link with just a photo", async () => {
+    const res = await addGuest(req("POST", { idDocumentKey: photo(1) }), ctx({ code: share }));
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.guest).toMatchObject({ name: "Kabir Shah", idType: "PASSPORT", maskedIdNumber: "•••• 4567" });
-    expect(JSON.stringify(data)).not.toContain("Z1234567");
+    expect(data.guest).toMatchObject({ name: "Guest 2", photoOnly: true, hasPhoto: true });
+    expect(JSON.stringify(data)).not.toContain("checkin/");
     sharedGuestId = data.guest.id;
     sharedEditToken = data.editToken;
+    const row = await db.reservationGuest.findUnique({ where: { id: sharedGuestId } });
+    expect(row).toMatchObject({ idDocumentKey: photo(1), idNumber: null, isPrimary: false });
+    expect(row?.checkedInAt).toBeTruthy();
   });
 
-  it("refuses the same ID twice", async () => {
-    const res = await addGuest(req("POST", { name: "Kabir Shah", idType: "PASSPORT", idNumber: "Z1234567" }), ctx({ code }));
-    expect(res.status).toBe(409);
+  it("refuses a group member with no photo, or the same photo twice", async () => {
+    const none = await addGuest(req("POST", { name: "Typed Name" }), ctx({ code }));
+    expect(none.status).toBe(400);
+    const again = await addGuest(req("POST", { idDocumentKey: photo(1) }), ctx({ code }));
+    expect(again.status).toBe(409);
   });
 
   it("stops at the booking's adult count", async () => {
-    const third = await addGuest(req("POST", { name: "Meera Iyer", idType: "VOTER_ID", idNumber: "ABC1234567" }), ctx({ code }));
+    const third = await addGuest(req("POST", { idDocumentKey: photo(2) }), ctx({ code }));
     expect(third.status).toBe(200);
-    const fourth = await addGuest(req("POST", { name: "Extra Person", idType: "PASSPORT", idNumber: "Y1234567" }), ctx({ code: share }));
+    const fourth = await addGuest(req("POST", { idDocumentKey: photo(3) }), ctx({ code: share }));
     expect(fourth.status).toBe(409);
     expect(await db.reservationGuest.count({ where: { reservationId } })).toBe(3);
   });
 
-  it("lets a group member fix only their own entry, with their edit token", async () => {
-    const body = { name: "Kabir A Shah", idType: "PASSPORT" };
+  it("lets a group member replace only their own photo, with their edit token", async () => {
+    const body = { idDocumentKey: photo(4) };
     const noToken = await fixGuest(req("PATCH", body), ctx({ code: share, guestId: sharedGuestId }));
     expect(noToken.status).toBe(404);
     const wrongToken = await fixGuest(req("PATCH", body, { "x-checkin-edit-token": "nope" }), ctx({ code: share, guestId: sharedGuestId }));
@@ -136,7 +142,7 @@ describe("group digital check-in", () => {
     );
     expect(ok.status).toBe(200);
     const row = await db.reservationGuest.findUnique({ where: { id: sharedGuestId } });
-    expect(row).toMatchObject({ name: "Kabir A Shah", idNumber: "Z1234567" });
+    expect(row?.idDocumentKey).toBe(photo(4));
   });
 
   it("lets the lead remove a group member, but not the share link without a token", async () => {
@@ -147,19 +153,14 @@ describe("group digital check-in", () => {
     expect(await db.reservationGuest.findUnique({ where: { id: sharedGuestId } })).toBeNull();
   });
 
-  it("rejects a forged share link and a photo key from another booking", async () => {
+  it("rejects a forged share link and a photo from another booking", async () => {
     const forged = await addGuest(
-      req("POST", { name: "Bad Actor", idType: "PASSPORT", idNumber: "X1234567" }),
+      req("POST", { idDocumentKey: photo(5) }),
       ctx({ code: `${reservationId}.AAAAAAAAAAAAAAAAAAAAAAAA` }),
     );
     expect(forged.status).toBe(404);
     const foreignKey = await addGuest(
-      req("POST", {
-        name: "Nisha Rao",
-        idType: "PASSPORT",
-        idNumber: "W1234567",
-        idDocumentKey: "checkin/someotherbooking/0f8fad5b-d9cb-469f-a165-70867728950e.jpg",
-      }),
+      req("POST", { idDocumentKey: "checkin/someotherbooking/0f8fad5b-d9cb-469f-a165-70867728950e.jpg" }),
       ctx({ code }),
     );
     expect(foreignKey.status).toBe(400);
@@ -167,7 +168,7 @@ describe("group digital check-in", () => {
 
   it("refuses check-in on a booking that isn't confirmed", async () => {
     await db.reservation.update({ where: { id: reservationId }, data: { status: "CANCELLED" } });
-    const res = await addGuest(req("POST", { name: "Late Person", idType: "PASSPORT", idNumber: "V1234567" }), ctx({ code: share }));
+    const res = await addGuest(req("POST", { idDocumentKey: photo(6) }), ctx({ code: share }));
     expect(res.status).toBe(409);
     await db.reservation.update({ where: { id: reservationId }, data: { status: "CONFIRMED" } });
   });

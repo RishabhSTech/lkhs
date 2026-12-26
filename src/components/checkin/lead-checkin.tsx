@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ID_TYPE_LABELS, maskIdNumber, type GovtIdType } from "@/lib/checkin/id-numbers";
 import type { GuestSummary } from "@/lib/checkin/guest-summary";
-import { IdPhotoCard, type IdDetails } from "./id-photo-card";
+import { IdPhotoCard, PhotoOnlyUpload, type IdDetails } from "./id-photo-card";
 import { sendJson } from "./id-photo-client";
 import { ShareLinkBox } from "./share-link-box";
 
@@ -62,18 +62,18 @@ export function LeadCheckin({
     toast.success("Your details are saved.");
   }
 
-  async function addGuest(details: IdDetails) {
-    const data = await sendJson(`${base}/guests`, "POST", details);
+  async function addGuest(idDocumentKey: string) {
+    const data = await sendJson(`${base}/guests`, "POST", { idDocumentKey });
     setOthers((prev) => [...prev, data.guest as GuestSummary]);
     setAdding(false);
-    toast.success(`${details.name.split(" ")[0]} is added.`);
+    toast.success("ID photo added.");
   }
 
-  async function fixGuest(id: string, details: IdDetails) {
-    const data = await sendJson(`${base}/guests/${id}`, "PATCH", details);
+  async function replacePhoto(id: string, idDocumentKey: string) {
+    const data = await sendJson(`${base}/guests/${id}`, "PATCH", { idDocumentKey });
     setOthers((prev) => prev.map((g) => (g.id === id ? (data.guest as GuestSummary) : g)));
     setFixingId(null);
-    toast.success("Saved.");
+    toast.success("Photo replaced.");
   }
 
   async function removeGuest(guest: GuestSummary) {
@@ -96,7 +96,7 @@ export function LeadCheckin({
           <IdPhotoCard
             checkinRef={code}
             title="Lead guest (you)"
-            hint="Snap your ID and we'll fill this in, or type it."
+            hint="Your name and ID as on the ID. A photo of it helps too."
             initial={lead.done ? { name: lead.name, idType: lead.idType } : undefined}
             prefillName={lead.name}
             keepNumberHint={lead.done ? lead.maskedIdNumber : undefined}
@@ -119,7 +119,7 @@ export function LeadCheckin({
           </h2>
           <p className="text-sm text-muted-foreground">
             Just a photo of each adult&apos;s ID, no typing. Add them here, or send the link below so each person adds
-            their own.
+            their own photo.
           </p>
 
           {othersLeft > 0 && <ShareLinkBox shareUrl={shareUrl} propertyName={propertyName} othersLeft={othersLeft} />}
@@ -127,13 +127,12 @@ export function LeadCheckin({
           <div className="space-y-2">
             {others.map((guest) =>
               fixingId === guest.id ? (
-                <IdPhotoCard
+                <PhotoOnlyUpload
                   key={guest.id}
                   checkinRef={code}
-                  title={`Fix ${guest.name}`}
-                  initial={{ name: guest.name, idType: guest.idType }}
-                  keepNumberHint={guest.maskedIdNumber}
-                  onSubmit={(details) => fixGuest(guest.id, details)}
+                  title={`New photo for ${guest.name}`}
+                  label="Take or upload the new photo"
+                  onUploaded={(key) => replacePhoto(guest.id, key)}
                   onCancel={() => setFixingId(null)}
                 />
               ) : (
@@ -144,16 +143,15 @@ export function LeadCheckin({
 
           {othersLeft > 0 &&
             (adding ? (
-              <IdPhotoCard
+              <PhotoOnlyUpload
                 checkinRef={code}
                 title={`Guest ${others.length + 2} of ${adults}`}
-                submitLabel="Add to check-in"
-                onSubmit={addGuest}
+                onUploaded={addGuest}
                 onCancel={() => setAdding(false)}
               />
             ) : (
               <Button type="button" variant="outline" size="lg" className="w-full" onClick={() => setAdding(true)}>
-                <Plus /> Add another adult&apos;s ID ({othersLeft} to go)
+                <Plus /> Add another adult&apos;s ID photo ({othersLeft} to go)
               </Button>
             ))}
         </section>
@@ -215,7 +213,7 @@ function GuestRow({
   onFix,
   onRemove,
 }: {
-  guest: { id: string; name: string; idType: GovtIdType | null; maskedIdNumber: string; hasPhoto: boolean };
+  guest: { id: string; name: string; idType: GovtIdType | null; maskedIdNumber: string; hasPhoto: boolean; photoOnly?: boolean };
   label?: string;
   onFix: () => void;
   onRemove?: () => void;
@@ -229,12 +227,24 @@ function GuestRow({
           {label && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({label})</span>}
         </p>
         <p className="text-xs text-muted-foreground">
-          {guest.idType ? ID_TYPE_LABELS[guest.idType] : "ID"} {guest.maskedIdNumber}
-          {guest.hasPhoto ? " · photo attached" : ""}
+          {guest.photoOnly ? (
+            "ID photo added"
+          ) : (
+            <>
+              {guest.idType ? ID_TYPE_LABELS[guest.idType] : "ID"} {guest.maskedIdNumber}
+              {guest.hasPhoto ? " · photo attached" : ""}
+            </>
+          )}
         </p>
       </div>
       <CheckCircle2 className="size-4 shrink-0 text-brand-mist" />
-      <Button type="button" variant="ghost" size="icon" aria-label={`Fix ${guest.name}`} onClick={onFix}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={guest.photoOnly ? `Replace ${guest.name}'s photo` : `Fix ${guest.name}`}
+        onClick={onFix}
+      >
         <Pencil />
       </Button>
       {onRemove && (

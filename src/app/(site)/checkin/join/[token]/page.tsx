@@ -50,7 +50,7 @@ export default async function JoinCheckinPage({ params }: PageProps<"/checkin/jo
       children: true,
       checkIn: true,
       property: { select: { name: true, locationArea: true, city: true } },
-      reservationGuests: { select: { isPrimary: true, idNumber: true } },
+      reservationGuests: { select: { isPrimary: true, idNumber: true, idDocumentKey: true } },
     },
   });
   if (!reservation) notFound();

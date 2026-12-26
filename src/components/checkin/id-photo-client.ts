@@ -1,19 +1,15 @@
 "use client";
 
-import type { GovtIdType } from "@/lib/checkin/id-numbers";
-
 /**
- * Browser side of an ID photo: shrink it, upload it to the private bucket
- * through a signed link, then ask the site to read the name and number off
- * it. `ref` is the booking code (lead) or the share token (group member).
+ * Browser side of an ID photo: shrink it, then upload it to the private
+ * bucket through a signed link. `ref` is the booking code (lead) or the
+ * share token (group member).
  */
-
-export type IdReading = { name: string; idType: GovtIdType | null; idNumber: string };
 
 const MAX_EDGE = 1800;
 
 /** Phone photos are often 4-8 MB; 1800px JPEG keeps text sharp at ~300 KB,
- * which uploads fast on hotel Wi-Fi and fits the reader's image limit. */
+ * which uploads fast on hotel Wi-Fi. */
 export async function shrinkPhoto(file: File): Promise<Blob> {
   if (file.type === "application/pdf") return file;
   try {
@@ -45,21 +41,6 @@ export async function uploadIdPhoto(ref: string, file: File): Promise<string> {
   const put = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: blob });
   if (!put.ok) throw new Error("The photo didn't upload. Please try again.");
   return data.key as string;
-}
-
-export async function readIdPhoto(ref: string, key: string): Promise<IdReading | null> {
-  try {
-    const res = await fetch(`/api/checkin/${encodeURIComponent(ref)}/read-id`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.reading ?? null;
-  } catch {
-    return null;
-  }
 }
 
 export async function sendJson(url: string, method: string, body: unknown, headers: Record<string, string> = {}) {

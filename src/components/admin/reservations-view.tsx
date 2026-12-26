@@ -914,9 +914,9 @@ function ReservationDetailSheet({
                       {g.checkedInAt ? "checked in" : "pending"}
                     </Badge>
                   </div>
-                  {g.idType && g.idNumber && (
+                  {((g.idType && g.idNumber) || g.hasPrivateIdPhoto) && (
                     <p className="text-xs text-muted-foreground">
-                      {ID_TYPE_LABELS[g.idType] ?? g.idType} · {g.idNumber}
+                      {g.idType && g.idNumber ? `${ID_TYPE_LABELS[g.idType] ?? g.idType} · ${g.idNumber}` : "ID photo only"}
                       {g.hasPrivateIdPhoto ? (
                         <>
                           {" · "}

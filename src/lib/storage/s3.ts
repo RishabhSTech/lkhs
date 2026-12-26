@@ -177,6 +177,42 @@ export async function createPrivateDownloadUrl(key: string, expiresIn = 60) {
   return getSignedUrl(s3, command, { expiresIn });
 }
 
+/** Signed PUT for one private object. The size is part of the signature, so
+ * the browser can't upload a bigger file than it asked for. */
+export async function createPrivateUploadUrl(key: string, contentType: string, contentLength: number) {
+  const s3 = getPresignClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) throw new Error("Private storage is not configured.");
+  const command = new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    ContentType: contentType,
+    ContentLength: contentLength,
+  });
+  return getSignedUrl(s3, command, { expiresIn: 300 });
+}
+
+/** Best effort: a photo that's been replaced or removed shouldn't linger. */
+export async function deletePrivateObject(key: string): Promise<void> {
+  const s3 = getServerClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) return;
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (error) {
+    console.error("[storage] could not delete private object", error);
+  }
+}
+
+/** Short-lived link for staff to open one private object. */
+export async function createPrivateDownloadUrl(key: string, expiresIn = 60) {
+  const s3 = getPresignClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) throw new Error("Private storage is not configured.");
+  const command = new GetObjectCommand({ Bucket: bucket, Key: key });
+  return getSignedUrl(s3, command, { expiresIn });
+}
+
 /** Reads a private object into memory on the server. Refuses anything over
  * maxBytes so a guest can't make the server load a huge file. */
 export async function readPrivateObject(

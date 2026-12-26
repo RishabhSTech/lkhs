@@ -50,3 +50,6 @@ export function applyGuestFix(
   if (problem) return { ok: false, error: problem };
   return { ok: true, name: fix.name.replace(/\s+/g, " "), idType: fix.idType, idNumber };
 }
+
+/** The rest of the party: just a photo of their ID, nothing typed. */
+export const guestPhotoSchema = z.object({ idDocumentKey: z.string().min(1).max(200) });

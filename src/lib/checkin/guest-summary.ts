@@ -8,6 +8,8 @@ export type GuestSummary = {
   idType: GovtIdType | null;
   maskedIdNumber: string;
   hasPhoto: boolean;
+  /** Added as a photo only: staff read the details off the photo. */
+  photoOnly: boolean;
 };
 
 export function summarizeGuest(row: {
@@ -24,5 +26,6 @@ export function summarizeGuest(row: {
     idType: row.idType,
     maskedIdNumber: maskIdNumber(row.idNumber),
     hasPhoto: Boolean(row.idDocumentKey || row.idDocumentUrl),
+    photoOnly: !row.idNumber && Boolean(row.idDocumentKey || row.idDocumentUrl),
   };
 }

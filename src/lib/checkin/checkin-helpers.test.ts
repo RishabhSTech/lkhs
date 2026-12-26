@@ -23,6 +23,14 @@ describe("check-in progress", () => {
     expect(checkinProgress(3, guests)).toMatchObject({ done: 3, complete: true, othersLeft: 0 });
   });
 
+  it("counts a photo-only guest as checked in", () => {
+    const guests = [
+      { isPrimary: true, idNumber: "2345 6789 0123" },
+      { isPrimary: false, idNumber: null, idDocumentKey: `checkin/resabc123/${UUID}.jpg` },
+    ];
+    expect(checkinProgress(2, guests)).toMatchObject({ done: 2, complete: true });
+  });
+
   it("is complete for a solo traveller once the lead is done", () => {
     expect(checkinProgress(1, [{ isPrimary: true, idNumber: "Z1234567" }]).complete).toBe(true);
   });
@@ -84,7 +92,18 @@ describe("guest details", () => {
       idNumber: "2345 6789 0123",
       idDocumentKey: `checkin/resabc123/${UUID}.jpg`,
     });
-    expect(summary).toEqual({ id: "g1", name: "Ravi Kumar", idType: "AADHAAR", maskedIdNumber: "•••• 0123", hasPhoto: true });
+    expect(summary).toEqual({
+      id: "g1",
+      name: "Ravi Kumar",
+      idType: "AADHAAR",
+      maskedIdNumber: "•••• 0123",
+      hasPhoto: true,
+      photoOnly: false,
+    });
+    expect(
+      summarizeGuest({ id: "g2", name: "Guest 2", idType: null, idNumber: null, idDocumentKey: `checkin/resabc123/${UUID}.jpg` })
+        .photoOnly,
+    ).toBe(true);
     expect(JSON.stringify(summary)).not.toContain("6789");
     expect(JSON.stringify(summary)).not.toContain("checkin/");
   });

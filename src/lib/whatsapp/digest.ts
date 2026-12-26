@@ -35,7 +35,7 @@ export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
     advancePaid: true,
     guest: { select: { name: true } },
     property: { select: { name: true, checkOutBy: true } },
-    reservationGuests: { select: { idNumber: true } },
+    reservationGuests: { select: { idNumber: true, idDocumentKey: true } },
   } as const;
 
   const inOperation = { property: operatingProperty };
@@ -51,7 +51,7 @@ export async function buildDailyDigest(dayIso: string): Promise<DigestData> {
     source: SOURCE_LABELS[r.source] ?? r.source,
     nights: r.nights,
     guests: r.adults + r.children,
-    idsMissing: r.reservationGuests.filter((g) => !g.idNumber).length,
+    idsMissing: r.reservationGuests.filter((g) => !g.idNumber && !g.idDocumentKey).length,
     balance: withMoney ? stayBalance(r) : undefined,
     checkOutBy: r.property.checkOutBy,
   });
