@@ -7,28 +7,33 @@ export function indiaClock(now: Date): { day: string; hour: number } {
   return { day: shifted.toISOString().slice(0, 10), hour: shifted.getUTCHours() };
 }
 
-/** Guests only hear from us between 9 AM and 9 PM India time. */
+/** Guests hear from us between 9 AM and 9 PM India time, apart from a new booking's confirmation and check-in details. */
 export const QUIET_BEFORE = 9;
 export const QUIET_FROM = 21;
 
 /**
  * Which automatic message, if any, a booking is due for right now:
- * - the booking confirmation any time before arrival day;
- * - check-in details from 10 AM on arrival day;
+ * - the booking confirmation as soon as the booking has a guest number, at
+ *   any hour, up to and including arrival day, so a late or same-day booking
+ *   still hears back straight away;
+ * - check-in details from 10 AM on arrival day, and for a booking made that
+ *   evening also after 9 PM, so a guest arriving tonight isn't left without them;
  * - the settled-in menu from 4 PM on arrival day, or any day of the stay
- *   for a guest whose number arrived after check-in;
- * - the check-out reminder from 7 PM the day before check-out.
- * Steps already sent are left out by the caller.
+ *   for a guest whose number arrived after check-in (daytime only);
+ * - the check-out reminder from 7 PM the day before check-out (daytime only).
+ * Nothing goes out on check-out day. Steps already sent are left out by the caller.
  */
 export function dueSteps(args: { checkIn: string; checkOut: string; now: Date }): JourneyStep[] {
   const { day, hour } = indiaClock(args.now);
-  if (hour < QUIET_BEFORE || hour >= QUIET_FROM) return [];
+  if (day >= args.checkOut) return [];
   const steps: JourneyStep[] = [];
   const eveBeforeCheckout = toISODate(addDays(parseISODate(args.checkOut), -1));
+  const daytime = hour >= QUIET_BEFORE && hour < QUIET_FROM;
 
-  if (day < args.checkIn) steps.push("BOOKING_CONFIRMED");
+  if (day <= args.checkIn) steps.push("BOOKING_CONFIRMED");
   if (day === args.checkIn && hour >= 10) steps.push("CHECKIN_DETAILS");
-  const staying = day >= args.checkIn && day < args.checkOut;
+  if (!daytime) return steps;
+  const staying = day >= args.checkIn;
   if (staying && (day > args.checkIn || hour >= 16) && !(day === eveBeforeCheckout && hour >= 19)) steps.push("SETTLED_IN");
   if (day === eveBeforeCheckout && hour >= 19) steps.push("CHECKOUT_REMINDER");
   return steps;

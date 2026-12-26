@@ -26,12 +26,11 @@ async function savedPieces(propertyId: string): Promise<Saved> {
 
 /**
  * Sends each booking with a guest WhatsApp number the journey message it's
- * due for (see dueSteps). Runs every 15 minutes in the worker. A step goes
+ * due for (see dueSteps). Runs every 5 minutes in the worker. A step goes
  * out once; a template Meta hasn't approved yet is skipped until it is.
  */
 export async function runGuestJourney(now = new Date()): Promise<{ sent: number; failed: number }> {
-  const { day, hour } = indiaClock(now);
-  if (hour < 9 || hour >= 21) return { sent: 0, failed: 0 };
+  const { day } = indiaClock(now);
   const templates = await getMessageTemplates();
   if (!templates) return { sent: 0, failed: 0 };
   // Approved templates and how many blanks each takes, so a reworded template gets its values in the right places.
@@ -94,8 +93,9 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
       } else {
         sent += 1;
       }
-      // One message per booking per run, so a guest linked late doesn't get a burst.
-      break;
+      // One message per booking per run, so a guest linked late doesn't get a burst;
+      // the one exception is check-in details right after a same-day booking's confirmation.
+      if (step !== "BOOKING_CONFIRMED") break;
     }
   }
   return { sent, failed };
