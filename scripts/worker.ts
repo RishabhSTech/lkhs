@@ -105,7 +105,7 @@ whatsappDigestQueue
   });
 /** Guests' automatic WhatsApp messages (confirmation, check-in details, menu, check-out reminder). */
 whatsappDigestQueue
-  .upsertJobScheduler("guest-journey", { pattern: "*/15 * * * *", tz: "Asia/Kolkata" }, { name: "journey" })
+  .upsertJobScheduler("guest-journey", { pattern: "*/5 * * * *", tz: "Asia/Kolkata" }, { name: "journey" })
   .catch((err) => {
     console.error("[worker] failed to schedule the guest WhatsApp messages:", err);
   });

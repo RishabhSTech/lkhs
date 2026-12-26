@@ -11,7 +11,7 @@ export async function processMorningSummary() {
   await sendMorningSummary();
 }
 
-/** Runs every 15 minutes: the guests' automatic messages that are due. */
+/** Runs every 5 minutes: the guests' automatic messages that are due. */
 export async function processGuestJourney() {
   const { sent, failed } = await runGuestJourney();
   if (sent || failed) console.log(`[whatsapp] guest journey: ${sent} sent, ${failed} failed`);
