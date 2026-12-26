@@ -222,6 +222,7 @@ export default async function ReservationsPage({
                 idType: g.idType,
                 idNumber: g.idNumber,
                 idDocumentUrl: g.idDocumentUrl,
+                hasPrivateIdPhoto: Boolean(g.idDocumentKey),
                 checkedInAt: g.checkedInAt ? g.checkedInAt.toISOString() : null,
               })),
               auditLogs: selected.auditLogs.map((a) => ({

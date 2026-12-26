@@ -97,7 +97,7 @@ export function renderTemplate(
       const adultCount = ctx.adults ?? 1;
       return {
         subject: `Complete your digital check-in · ${ctx.bookingCode}`,
-        body: `Hi ${ctx.guestName}, one last thing before you arrive at ${ctx.propertyName}.\n\nIndian homestay rules require a government ID on file for every adult guest (${adultCount} in your party${ctx.children ? `, plus ${ctx.children} ${ctx.children === 1 ? "child" : "children"} - no ID needed for them` : ""}). Complete it in two minutes here:\n${absoluteUrl(`/checkin/${ctx.bookingCode}`)}\n\nAccepted: Aadhaar, Passport, Driving Licence or Voter ID. This only needs doing once, before ${formatDateLong(ctx.checkIn)}.\n\n- Lime Kraft Home Stays`,
+        body: `Hi ${ctx.guestName}, one last thing before you arrive at ${ctx.propertyName}.\n\nIndian homestay rules require a government ID on file for every adult guest (${adultCount} in your party${ctx.children ? `, plus ${ctx.children} ${ctx.children === 1 ? "child" : "children"} - no ID needed for them` : ""}). You fill in your own details once. Everyone else just uploads a photo of their ID, nothing to type. You can add them yourself or forward them a link from the page so each person adds their own:\n${absoluteUrl(`/checkin/${ctx.bookingCode}`)}\n\nAccepted: Aadhaar, Passport, Driving Licence or Voter ID. This only needs doing once, before ${formatDateLong(ctx.checkIn)}.\n\n- Lime Kraft Home Stays`,
         html: renderDigitalCheckinHtml(ctx),
       };
     }
@@ -297,7 +297,7 @@ function renderDigitalCheckinHtml(ctx: TemplateContext): string {
         ctx.children ? `+ ${ctx.children} ${ctx.children === 1 ? "child" : "children"}, no ID needed` : "One ID per guest",
       ) + detail("Arrive by", formatDateLong(ctx.checkIn), "From 2:00 PM"),
     )}
-    ${emailCallout("A valid government ID (Aadhaar, Passport, Driving Licence or Voter ID) is required for every adult guest staying, per India&rsquo;s homestay guest-registration rules. Submitting it here takes about two minutes and saves the paperwork at arrival.")}
+    ${emailCallout("A valid government ID (Aadhaar, Passport, Driving Licence or Voter ID) is required for every adult guest staying, per India&rsquo;s homestay guest-registration rules. You fill in your own details once; everyone else just uploads a photo of their ID, here or from their own phone with a link you can forward to your group.")}
     <p style="margin:0 0 4px;font-size:12px;color:${c.mutedFg};">Or paste this link: ${checkinUrl}</p>
   `;
 

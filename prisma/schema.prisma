@@ -642,6 +642,11 @@ model ReservationGuest {
   idType        GovtIdType?
   idNumber      String?
   idDocumentUrl String?
+  // Object key of the ID photo in the PRIVATE bucket (S3_PRIVATE_BUCKET).
+  // Never a URL: staff open it through a short-lived signed link (see
+  // /api/admin/reservations/[id]/guest-id/[guestId]). idDocumentUrl above is
+  // the older public-bucket field, kept only for rows written before this.
+  idDocumentKey String?
   checkedInAt   DateTime?
 
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)

@@ -370,11 +370,11 @@ export async function runTeamTool(name: string, input: unknown, ctx: ToolContext
           platformFee: true,
           createdAt: true,
           guest: { select: { name: true, phone: true, email: true } },
-          reservationGuests: { select: { name: true, idNumber: true } },
+          reservationGuests: { select: { name: true, idNumber: true, idDocumentKey: true } },
         },
       });
       if (!r) return { error: `No booking with code ${code}.` };
-      const idsMissing = r.reservationGuests.filter((g) => !g.idNumber).length;
+      const idsMissing = r.reservationGuests.filter((g) => !g.idNumber && !g.idDocumentKey).length;
       return {
         ...bookingLine(r),
         guest_phone: r.guest.phone ?? "not on file",
@@ -393,7 +393,7 @@ export async function runTeamTool(name: string, input: unknown, ctx: ToolContext
       const [arriving, leaving, staying, cleanings] = await Promise.all([
         db.reservation.findMany({
           where: { checkIn: date, status: { in: LIVE_STATUSES } },
-          select: { ...BOOKING_SELECT, reservationGuests: { select: { idNumber: true } } },
+          select: { ...BOOKING_SELECT, reservationGuests: { select: { idNumber: true, idDocumentKey: true } } },
         }),
         db.reservation.findMany({ where: { checkOut: date, status: { in: LIVE_STATUSES } }, select: BOOKING_SELECT }),
         db.reservation.findMany({
@@ -413,7 +413,7 @@ export async function runTeamTool(name: string, input: unknown, ctx: ToolContext
         date: day,
         check_ins: arriving.map((r) => ({
           ...bookingLine(r),
-          guests_without_id: r.reservationGuests.filter((g) => !g.idNumber).length,
+          guests_without_id: r.reservationGuests.filter((g) => !g.idNumber && !g.idDocumentKey).length,
         })),
         check_outs: leaving.map(bookingLine),
         staying_over: staying.map(bookingLine),

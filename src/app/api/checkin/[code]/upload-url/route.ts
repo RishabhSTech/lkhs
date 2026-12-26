@@ -1,34 +1,23 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { createUploadUrl, isStorageConfigured } from "@/lib/storage/s3";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { createPrivateUploadUrl, isPrivateStorageConfigured } from "@/lib/storage/s3";
+import { openCheckin } from "@/lib/checkin/route-helpers";
+import { ID_PHOTO_TYPES, MAX_ID_PHOTO_BYTES, idPhotoKey, type IdPhotoContentType } from "@/lib/checkin/storage-keys";
 
 /**
- * Presigned upload for a guest's ID document photo, requested from the
- * public /checkin/[code] form - no session, so the booking code plus a
- * confirmed reservation is the only gate. Deliberately restricted to
- * image/PDF content types; anything else is a document type this form has
- * no business accepting.
+ * Signed upload for one guest ID photo, from the lead's check-in page or the
+ * share link. Goes to the PRIVATE bucket only: if none is configured this
+ * refuses rather than fall back to the public media bucket. Returns the
+ * object key, never a URL, and the key is what the guest rows store.
  */
-const ALLOWED_CONTENT_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-]);
-
 const schema = z.object({
-  filename: z.string().min(1),
-  contentType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+  contentType: z.enum(Object.keys(ID_PHOTO_TYPES) as [IdPhotoContentType, ...IdPhotoContentType[]]),
+  size: z.number().int().positive().max(MAX_ID_PHOTO_BYTES),
 });
 
-function sanitize(filename: string) {
-  return filename.replace(/[^a-zA-Z0-9._-]/g, "-");
-}
-
 export async function POST(request: Request, { params }: RouteContext<"/api/checkin/[code]/upload-url">) {
-  if (!isStorageConfigured()) {
+  if (!isPrivateStorageConfigured()) {
     return NextResponse.json(
       { error: "ID uploads aren't set up yet. Please message us your ID instead." },
       { status: 503 },
@@ -36,34 +25,19 @@ export async function POST(request: Request, { params }: RouteContext<"/api/chec
   }
 
   const { code } = await params;
-
-  const limited = await checkRateLimit(request, {
-    bucket: "checkin-upload",
-    limit: 30,
-    windowSeconds: 600,
-    key: code,
+  const opened = await openCheckin(request, code, {
+    perIp: { bucket: "checkin-upload-ip", limit: 40, windowSeconds: 600 },
+    perBooking: { bucket: "checkin-upload", limit: 80, windowSeconds: 3600 },
   });
-  if (limited) return limited;
+  if (!opened.ok) return opened.error;
 
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success || !ALLOWED_CONTENT_TYPES.has(parsed.data.contentType)) {
-    return NextResponse.json(
-      { error: "That file type isn't supported. Upload a JPG, PNG or PDF." },
-      { status: 400 },
-    );
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Upload a photo (JPG, PNG or WebP) or a PDF under 8 MB." }, { status: 400 });
   }
 
-  const reservation = await db.reservation.findUnique({
-    where: { code },
-    select: { id: true, status: true },
-  });
-  if (!reservation || (reservation.status !== "CONFIRMED" && reservation.status !== "COMPLETED")) {
-    return NextResponse.json({ error: "This booking isn't ready for check-in yet." }, { status: 404 });
-  }
-
-  const { filename, contentType } = parsed.data;
-  const key = `checkin/${reservation.id}/${Date.now()}-${sanitize(filename)}`;
-  const { uploadUrl, publicUrl } = await createUploadUrl(key, contentType);
-
-  return NextResponse.json({ uploadUrl, publicUrl });
+  const { contentType, size } = parsed.data;
+  const key = idPhotoKey(opened.access.reservation.id, randomUUID(), contentType);
+  const uploadUrl = await createPrivateUploadUrl(key, contentType, size);
+  return NextResponse.json({ uploadUrl, key });
 }
