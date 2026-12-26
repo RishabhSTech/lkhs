@@ -30,10 +30,16 @@ async function isRateLimited(): Promise<boolean> {
  * how many have checked in. Never a name, an ID or the booking code.
  */
 export default async function JoinCheckinPage({ params }: PageProps<"/checkin/join/[token]">) {
-  const { token } = await params;
+  const { token: rawToken } = await params;
+  let token = "";
+  try {
+    token = decodeURIComponent(rawToken ?? "");
+  } catch {
+    notFound();
+  }
   if (await isRateLimited()) notFound();
 
-  const reservationId = readShareToken(decodeURIComponent(token));
+  const reservationId = readShareToken(token);
   if (!reservationId) notFound();
 
   const reservation = await db.reservation.findUnique({
@@ -71,7 +77,7 @@ export default async function JoinCheckinPage({ params }: PageProps<"/checkin/jo
           <div className="mt-8">
             {open ? (
               <GuestSelfCheckin
-                token={decodeURIComponent(token)}
+                token={token}
                 adults={reservation.adults}
                 childCount={reservation.children}
                 arriveBy={formatDateLong(reservation.checkIn)}

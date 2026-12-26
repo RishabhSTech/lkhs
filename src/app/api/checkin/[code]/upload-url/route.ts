@@ -29,7 +29,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/chec
     perIp: { bucket: "checkin-upload-ip", limit: 40, windowSeconds: 600 },
     perBooking: { bucket: "checkin-upload", limit: 80, windowSeconds: 3600 },
   });
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
 
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

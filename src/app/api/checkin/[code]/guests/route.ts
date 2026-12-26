@@ -18,7 +18,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/chec
     perIp: { bucket: "checkin-submit-ip", limit: 40, windowSeconds: 600 },
     perBooking: { bucket: "checkin-submit", limit: 60, windowSeconds: 3600 },
   });
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
   const { reservation } = opened.access;
 
   const parsed = guestDetailsSchema.safeParse(await request.json().catch(() => null));

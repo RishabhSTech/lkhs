@@ -16,7 +16,7 @@ export async function PUT(request: Request, { params }: RouteContext<"/api/check
     perIp: { bucket: "checkin-submit-ip", limit: 40, windowSeconds: 600 },
     perBooking: { bucket: "checkin-submit", limit: 60, windowSeconds: 3600 },
   });
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
   const { reservation, scope } = opened.access;
   if (scope !== "lead") {
     return NextResponse.json({ error: "Only the person who booked can change these details." }, { status: 403 });

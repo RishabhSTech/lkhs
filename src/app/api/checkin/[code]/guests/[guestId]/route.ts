@@ -37,10 +37,10 @@ async function findEditableGuest(
 export async function PATCH(request: Request, { params }: RouteContext<"/api/checkin/[code]/guests/[guestId]">) {
   const { code, guestId } = await params;
   const opened = await openCheckin(request, code, LIMITS);
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
   const { reservation, scope } = opened.access;
 
-  const guest = await findEditableGuest(request, reservation.id, scope, guestId);
+  const guest = await findEditableGuest(request, reservation.id, scope, guestId ?? "");
   if (!guest) return NextResponse.json({ error: "We couldn't find that guest." }, { status: 404 });
 
   const parsed = guestFixSchema.safeParse(await request.json().catch(() => null));
@@ -81,10 +81,10 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/che
 export async function DELETE(request: Request, { params }: RouteContext<"/api/checkin/[code]/guests/[guestId]">) {
   const { code, guestId } = await params;
   const opened = await openCheckin(request, code, LIMITS);
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
   const { reservation, scope } = opened.access;
 
-  const guest = await findEditableGuest(request, reservation.id, scope, guestId);
+  const guest = await findEditableGuest(request, reservation.id, scope, guestId ?? "");
   if (!guest) return NextResponse.json({ error: "We couldn't find that guest." }, { status: 404 });
 
   await db.reservationGuest.delete({ where: { id: guest.id } });

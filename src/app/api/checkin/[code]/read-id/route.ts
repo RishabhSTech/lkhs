@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/chec
     // Each read costs money, so cap a booking at a few tries per adult a day.
     perBooking: { bucket: "checkin-read-id", limit: 60, windowSeconds: 86_400 },
   });
-  if ("error" in opened) return opened.error;
+  if (!opened.ok) return opened.error;
   const { reservation } = opened.access;
 
   const parsed = schema.safeParse(await request.json().catch(() => null));

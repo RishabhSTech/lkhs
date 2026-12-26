@@ -21,8 +21,17 @@ const reservationSelect = {
   propertyId: true,
 } as const;
 
+export function safeDecode(ref: string): string {
+  try {
+    return decodeURIComponent(ref);
+  } catch {
+    return "";
+  }
+}
+
 export async function resolveCheckinRef(ref: string) {
-  const decoded = decodeURIComponent(ref);
+  const decoded = safeDecode(ref);
+  if (!decoded) return null;
   if (looksLikeShareToken(decoded)) {
     const reservationId = readShareToken(decoded);
     if (!reservationId) return null;
