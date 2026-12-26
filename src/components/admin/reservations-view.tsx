@@ -87,6 +87,7 @@ export type ReservationDetail = {
     idType: string | null;
     idNumber: string | null;
     idDocumentUrl: string | null;
+    hasPrivateIdPhoto: boolean;
     checkedInAt: string | null;
   }[];
 };
@@ -916,7 +917,14 @@ function ReservationDetailSheet({
                   {g.idType && g.idNumber && (
                     <p className="text-xs text-muted-foreground">
                       {ID_TYPE_LABELS[g.idType] ?? g.idType} · {g.idNumber}
-                      {safeHttpUrl(g.idDocumentUrl) && (
+                      {g.hasPrivateIdPhoto ? (
+                        <>
+                          {" · "}
+                          <a href={`/api/admin/reservations/${r.id}/guest-id/${g.id}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                            view ID
+                          </a>
+                        </>
+                      ) : safeHttpUrl(g.idDocumentUrl) && (
                         <>
                           {" · "}
                           <a href={safeHttpUrl(g.idDocumentUrl)!} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">

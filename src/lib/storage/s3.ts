@@ -1,5 +1,5 @@
 import "server-only";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
@@ -99,5 +99,100 @@ export function isOwnStorageUrl(url: string) {
     return url.startsWith(`${base.replace(/\/$/, "")}/${bucket}/`) && !parsed.pathname.includes("..");
   } catch {
     return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Private bucket (guest ID photos)
+//
+// The media bucket above is public - anything in it opens for anyone with the
+// URL. Government IDs must never go there, so they use a second bucket that
+// is NOT public (S3_PRIVATE_BUCKET). Nothing about a private object is ever
+// stored as a URL: rows keep the object key, guests upload through a
+// 5-minute signed PUT, and staff view through a 60-second signed GET.
+// ---------------------------------------------------------------------------
+
+let serverClient: S3Client | null = null;
+
+/** For calls the app server makes itself (reading an object back), signed
+ * against S3_ENDPOINT, the host reachable from the server. */
+function getServerClient() {
+  if (!isConfigured()) return null;
+  serverClient ??= new S3Client({
+    endpoint: env("S3_ENDPOINT"),
+    region: env("S3_REGION") ?? "us-east-1",
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: process.env.S3_ACCESS_KEY!,
+      secretAccessKey: process.env.S3_SECRET_KEY!,
+    },
+  });
+  return serverClient;
+}
+
+function privateBucket() {
+  return env("S3_PRIVATE_BUCKET");
+}
+
+/** True only when a separate private bucket is named. Never falls back to
+ * the public media bucket. */
+export function isPrivateStorageConfigured() {
+  const bucket = privateBucket();
+  return Boolean(isConfigured() && bucket && bucket !== env("S3_BUCKET"));
+}
+
+/** Signed PUT for one private object. The size is part of the signature, so
+ * the browser can't upload a bigger file than it asked for. */
+export async function createPrivateUploadUrl(key: string, contentType: string, contentLength: number) {
+  const s3 = getPresignClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) throw new Error("Private storage is not configured.");
+  const command = new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    ContentType: contentType,
+    ContentLength: contentLength,
+  });
+  return getSignedUrl(s3, command, { expiresIn: 300 });
+}
+
+/** Best effort: a photo that's been replaced or removed shouldn't linger. */
+export async function deletePrivateObject(key: string): Promise<void> {
+  const s3 = getServerClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) return;
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (error) {
+    console.error("[storage] could not delete private object", error);
+  }
+}
+
+/** Short-lived link for staff to open one private object. */
+export async function createPrivateDownloadUrl(key: string, expiresIn = 60) {
+  const s3 = getPresignClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) throw new Error("Private storage is not configured.");
+  const command = new GetObjectCommand({ Bucket: bucket, Key: key });
+  return getSignedUrl(s3, command, { expiresIn });
+}
+
+/** Reads a private object into memory on the server. Refuses anything over
+ * maxBytes so a guest can't make the server load a huge file. */
+export async function readPrivateObject(
+  key: string,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array; contentType: string | undefined } | null> {
+  const s3 = getServerClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured()) return null;
+  try {
+    const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    if (typeof res.ContentLength === "number" && res.ContentLength > maxBytes) return null;
+    const bytes = await res.Body?.transformToByteArray();
+    if (!bytes || bytes.byteLength > maxBytes) return null;
+    return { bytes, contentType: res.ContentType };
+  } catch {
+    return null;
   }
 }
