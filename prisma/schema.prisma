@@ -1287,6 +1287,22 @@ model WhatsAppPendingAction {
   createdAt DateTime @default(now())
 }
 
+// A full team message waiting behind a "Show update" notice. Outside a team
+// member's 24-hour window only a template can go out, so the notice goes
+// first and this text follows when they tap the button. Kept here (not in
+// Redis) because the worker writes it and the website's webhook reads it.
+// Only team-owned text: a forwarded guest message is never stored here.
+// Deleted when shown; old rows are dropped after three days.
+model WhatsAppTeamPending {
+  id        String   @id @default(cuid())
+  phone     String
+  text      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+}
+
 // One row per automatic WhatsApp message a guest's booking has had (or tried):
 // the booking confirmation, check-in details, settled-in menu and check-out
 // reminder. Stops the same step going out twice.
