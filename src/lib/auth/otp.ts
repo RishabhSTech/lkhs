@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { db } from "@/lib/db";
 import { EMAIL_IS_LIVE, getNotificationProvider } from "@/lib/notifications/provider";
 import { renderOtpEmailHtml } from "@/lib/notifications/templates";
+import { canDeliverCodeTo, mayRevealCode } from "@/lib/auth/otp-policy";
 
 const OTP_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
@@ -44,12 +45,24 @@ export async function requestOtp(identifier: string) {
     templateKey: "OTP",
   });
 
-  // Once a channel actually delivers (email via Resend today), the code
-  // should never also come back in the API response - that would defeat the
-  // point of a one-time code. It's only surfaced here as a fallback for
-  // channels (SMS/WhatsApp) that still have no live adapter.
-  const delivered = isEmail(identifier) && EMAIL_IS_LIVE && result.status === "SENT";
-  return { devCode: delivered ? null : code, expiresAt };
+  // A code only ever comes back in the API response outside production, as
+  // a local-development convenience. In production an undelivered code
+  // stays secret - returning it would let anyone who types another person's
+  // email or phone number sign in as them.
+  const delivered = canDeliverCodeTo(identifier, { emailLive: EMAIL_IS_LIVE }) && result.status === "SENT";
+  return {
+    delivered,
+    devCode: mayRevealCode({ delivered, nodeEnv: process.env.NODE_ENV }) ? code : null,
+    expiresAt,
+  };
+}
+
+/** False in production for any identifier we can't deliver a code to
+ * (today: every mobile number, since there's no SMS provider). Outside
+ * production everything is allowed so local sign-in keeps working. */
+export function signInAllowedFor(identifier: string) {
+  if (process.env.NODE_ENV !== "production") return true;
+  return canDeliverCodeTo(identifier, { emailLive: EMAIL_IS_LIVE });
 }
 
 export type VerifyResult =
