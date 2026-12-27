@@ -1,5 +1,11 @@
 import "server-only";
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
@@ -166,6 +172,31 @@ export async function deletePrivateObject(key: string): Promise<void> {
   } catch (error) {
     console.error("[storage] could not delete private object", error);
   }
+}
+
+/** Best effort: removes every private object under a prefix, such as all of
+ * one booking's check-in photos, including uploads nobody went on to save.
+ * Returns how many were removed. */
+export async function deletePrivatePrefix(prefix: string): Promise<number> {
+  const s3 = getServerClient();
+  const bucket = privateBucket();
+  if (!s3 || !bucket || !isPrivateStorageConfigured() || !prefix.endsWith("/")) return 0;
+  let removed = 0;
+  try {
+    let token: string | undefined;
+    do {
+      const page = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const item of page.Contents ?? []) {
+        if (!item.Key) continue;
+        await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: item.Key }));
+        removed += 1;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+  } catch (error) {
+    console.error("[storage] could not clear private prefix", error);
+  }
+  return removed;
 }
 
 /** Short-lived link for staff to open one private object. */

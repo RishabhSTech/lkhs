@@ -21,6 +21,11 @@ export function idPhotoKey(reservationId: string, uuid: string, contentType: IdP
   return `checkin/${reservationId}/${uuid}.${ID_PHOTO_TYPES[contentType]}`;
 }
 
+/** Every ID photo of one booking sits under this prefix. */
+export function idPhotoPrefix(reservationId: string): string {
+  return `checkin/${reservationId}/`;
+}
+
 export function isIdPhotoKeyFor(reservationId: string, key: string | null | undefined): key is string {
   if (!key) return false;
   const match = KEY_PATTERN.exec(key);

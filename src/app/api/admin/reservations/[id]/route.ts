@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { guardApi, inScope, outOfScope } from "@/lib/auth/guards";
@@ -8,6 +9,7 @@ import {
   GuestConflictError,
   InventoryConflictError,
 } from "@/lib/booking/create-reservation";
+import { deleteReservationCompletely } from "@/lib/booking/delete-reservation";
 
 const schema = z.object({
   propertyId: z.string().min(1),
@@ -104,10 +106,11 @@ export async function PATCH(
 }
 
 /**
- * Permanently removes a CANCELLED booking. Refuses if money was ever posted
- * against it (Transaction rows are the accounting record) or a review exists.
- * Audit and processed-email rows are kept but detached so history and mailbox
- * de-duplication survive.
+ * Permanently removes a CANCELLED booking and everything linked to it:
+ * finance entries, the review, check-in guests and their ID photos, payments,
+ * messages, WhatsApp send records, cleaning tasks and calendar nights (see
+ * src/lib/booking/delete-reservation.ts). History and processed-email rows are
+ * kept but detached, so the log and mailbox de-duplication survive.
  */
 export async function DELETE(
   _request: Request,
@@ -120,14 +123,7 @@ export async function DELETE(
 
   const reservation = await db.reservation.findUnique({
     where: { id },
-    select: {
-      id: true,
-      code: true,
-      status: true,
-      propertyId: true,
-      _count: { select: { transactions: true } },
-      review: { select: { id: true } },
-    },
+    select: { id: true, status: true, propertyId: true },
   });
   if (!reservation) {
     return NextResponse.json({ error: "That booking no longer exists." }, { status: 404 });
@@ -139,33 +135,15 @@ export async function DELETE(
       { status: 409 },
     );
   }
-  if (reservation._count.transactions > 0 || reservation.review) {
-    return NextResponse.json(
-      {
-        error:
-          "This booking has finance transactions or a review attached, so it can't be deleted. Remove those first.",
-      },
-      { status: 409 },
-    );
+
+  const result = await deleteReservationCompletely(id, { id: user.id, name: user.name });
+  if (!result) {
+    return NextResponse.json({ error: "That booking no longer exists." }, { status: 404 });
+  }
+  if (result.hadReview) {
+    const property = await db.property.findUnique({ where: { id: result.propertyId }, select: { slug: true } });
+    if (property) revalidatePath(`/stays/${property.slug}`);
   }
 
-  await db.$transaction([
-    db.auditLog.updateMany({ where: { reservationId: id }, data: { reservationId: null } }),
-    db.processedEmailMessage.updateMany({ where: { reservationId: id }, data: { reservationId: null } }),
-    db.cleaningTask.deleteMany({ where: { reservationId: id } }),
-    db.inventoryNight.deleteMany({ where: { reservationId: id } }),
-    db.reservation.delete({ where: { id } }),
-    db.auditLog.create({
-      data: {
-        userId: user.id,
-        userName: user.name,
-        action: "RESERVATION_DELETED",
-        entityType: "Reservation",
-        entityId: id,
-        summary: `${reservation.code} deleted by ${user.name}`,
-      },
-    }),
-  ]);
-
-  return NextResponse.json({ deleted: true });
+  return NextResponse.json({ deleted: true, removed: result.counts });
 }

@@ -576,6 +576,38 @@ function ReservationDetailSheet({
     }
   }
 
+  // Looks up what's linked first, so the confirmation says exactly what goes
+  // with the booking (finance entries, review, check-in guests and so on).
+  async function deleteBooking(id: string) {
+    setPending("delete");
+    setError(null);
+    let lines: string[] = [];
+    try {
+      const res = await fetch(`/api/admin/reservations/${id}/delete-preview`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't check what's linked to this booking.");
+      lines = Array.isArray(data.lines) ? data.lines : [];
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't check what's linked to this booking.");
+      setPending(null);
+      return;
+    }
+    setPending(null);
+    const linked = lines.length
+      ? `\n\nThis also deletes:\n${lines.map((line) => `- ${line}`).join("\n")}`
+      : "";
+    await call(
+      "delete",
+      `/api/admin/reservations/${id}`,
+      { method: "DELETE" },
+      `Permanently delete this cancelled booking?${linked}\n\nThis can't be undone here.`,
+      () => {
+        toast.success("Booking deleted", lines.length ? { description: `Also removed ${lines.join(", ")}.` } : undefined);
+        onClose();
+      },
+    );
+  }
+
   async function copyWhatsAppInvite(id: string) {
     setPending("whatsapp-invite");
     setError(null);
@@ -697,17 +729,7 @@ function ReservationDetailSheet({
           label: "Delete",
           icon: Trash2,
           tone: "danger",
-          run: () =>
-            call(
-              "delete",
-              `/api/admin/reservations/${r.id}`,
-              { method: "DELETE" },
-              "Permanently delete this cancelled booking? This can't be undone.",
-              () => {
-                toast.success("Booking deleted");
-                onClose();
-              },
-            ),
+          run: () => deleteBooking(r.id),
         },
       ].filter(Boolean) as Action[]);
 
