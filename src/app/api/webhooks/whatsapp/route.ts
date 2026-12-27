@@ -8,6 +8,7 @@ import { normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { answerShowUpdate, findTeamMemberByPhone, sendToTeamMember } from "@/lib/whatsapp/team";
 import { answerPreviewRequest } from "@/lib/whatsapp/preview-requests";
 import { isNewGuestMessage } from "@/lib/whatsapp/guest-memory";
+import { recordJourneyDelivery } from "@/lib/whatsapp/guest-delivery";
 
 // The assistant may look things up a few times before it answers.
 export const maxDuration = 60;
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
   const { messages, statuses } = parseWhatsAppWebhook(payload);
 
   for (const update of statuses) {
+    // A guest's automatic message: its delivery is kept on the journey (status only), and a failure alerts the team.
+    if (await recordJourneyDelivery(update).catch(() => false)) continue;
     const status = STATUS_MAP[update.status];
     if (!status) continue;
     await db.whatsAppMessage.updateMany({

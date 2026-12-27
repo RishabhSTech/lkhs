@@ -11,6 +11,7 @@ import { GUEST_HOLDING_REPLY, formatGuestForward } from "@/lib/whatsapp/guest-fo
 import { codeTryAllowed, holdingReplyDue } from "@/lib/whatsapp/guest-memory";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { sendToTeamMember } from "@/lib/whatsapp/team";
+import { runGuestJourney } from "@/lib/whatsapp/guest-journey";
 
 /**
  * A message from someone who isn't on the team. The bot never answers it
@@ -48,9 +49,15 @@ export async function handleGuestMessage(message: {
   let replyNote: string | null = null;
 
   if (link && (link.result === "saved" || link.result === "same")) {
-    // They named their booking: tell them the chat is linked, in place of the holding reply.
-    await sendGuestReply(phone, linkedReply({ guestName: link.guestName, home: link.home, code: link.code }));
-    replyNote = "They got an automatic reply that this chat is linked to their booking.";
+    // They named their booking: their booking confirmation (and, on arrival day,
+    // check-in details) go straight away. If those already went, they're told the chat is linked.
+    const { sent } = await runGuestJourney(new Date(), { reservationId: link.reservationId }).catch(() => ({ sent: 0 }));
+    if (sent > 0) {
+      replyNote = "They got their booking confirmation on WhatsApp automatically.";
+    } else {
+      await sendGuestReply(phone, linkedReply({ guestName: link.guestName, home: link.home, code: link.code }));
+      replyNote = "They got an automatic reply that this chat is linked to their booking.";
+    }
   } else {
     if (await holdingReplyDue(phone)) await sendGuestReply(phone, GUEST_HOLDING_REPLY);
   }

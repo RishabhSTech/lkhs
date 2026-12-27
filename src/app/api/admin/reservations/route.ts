@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { runGuestJourney } from "@/lib/whatsapp/guest-journey";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { guardApi, inScope, outOfScope } from "@/lib/auth/guards";
@@ -89,6 +90,11 @@ export async function POST(request: Request) {
       { userId: user.id, userName: user.name },
     );
 
+    if (data.phone) {
+      // A guest number on a booking: their WhatsApp messages go now, not at the worker's next check.
+      const reservationId = result.id;
+      after(() => runGuestJourney(new Date(), { reservationId }).then(() => undefined).catch(() => console.error("[whatsapp] guest journey on save failed")));
+    }
     return NextResponse.json({ id: result.id, code: result.code });
   } catch (error) {
     if (error instanceof InventoryConflictError) {

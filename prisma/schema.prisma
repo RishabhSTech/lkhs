@@ -1315,8 +1315,12 @@ model GuestJourneyMessage {
   id            String   @id @default(cuid())
   reservationId String
   step          String
+  // SENT when Meta took it, then DELIVERED, READ or FAILED from Meta's delivery
+  // updates. Only the status is kept: never the message text.
   status        String
   error         String?
+  // Meta's message id, so a delivery update can find this row.
+  waMessageId   String?  @unique
   attempts      Int      @default(1)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
