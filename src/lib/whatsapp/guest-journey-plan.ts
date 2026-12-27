@@ -7,6 +7,20 @@ export function indiaClock(now: Date): { day: string; hour: number } {
   return { day: shifted.toISOString().slice(0, 10), hour: shifted.getUTCHours() };
 }
 
+/** Minutes past midnight in India time. */
+function indiaMinutes(now: Date): number {
+  const shifted = new Date(now.getTime() + 330 * 60_000);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
+/** A home's check-out time ("11:00 am", "10 AM") as minutes past midnight; 10 AM when it can't be read. */
+export function checkoutMinutes(value: string | null | undefined): number {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*$/i.exec(value ?? "");
+  if (!m) return 10 * 60;
+  const h = Number(m[1]) % 12 + (m[3].toLowerCase() === "p" ? 12 : 0);
+  return h * 60 + Number(m[2] ?? 0);
+}
+
 /** Guests hear from us between 9 AM and 9 PM India time, apart from a new booking's confirmation and check-in details. */
 export const QUIET_BEFORE = 9;
 export const QUIET_FROM = 21;
@@ -20,12 +34,20 @@ export const QUIET_FROM = 21;
  *   evening also after 9 PM, so a guest arriving tonight isn't left without them;
  * - the settled-in menu from 4 PM on arrival day, or any day of the stay
  *   for a guest whose number arrived after check-in (daytime only);
- * - the check-out reminder from 7 PM the day before check-out (daytime only).
- * Nothing goes out on check-out day. Steps already sent are left out by the caller.
+ * - the check-out reminder from 7 PM the day before check-out (daytime only);
+ *   one that missed that evening, say a booking made after 9 PM for one night,
+ *   goes on check-out morning from 9 AM until the home's check-out time
+ *   (with "today" wording, see CHECKOUT_TODAY_TEMPLATE).
+ * Nothing else goes out on check-out day. Steps already sent are left out by the caller.
  */
-export function dueSteps(args: { checkIn: string; checkOut: string; now: Date }): JourneyStep[] {
+export function dueSteps(args: { checkIn: string; checkOut: string; now: Date; checkoutBy?: string | null }): JourneyStep[] {
   const { day, hour } = indiaClock(args.now);
-  if (day >= args.checkOut) return [];
+  if (day === args.checkOut) {
+    const minutes = indiaMinutes(args.now);
+    const daytime = hour >= QUIET_BEFORE && hour < QUIET_FROM;
+    return daytime && minutes < checkoutMinutes(args.checkoutBy) ? ["CHECKOUT_REMINDER"] : [];
+  }
+  if (day > args.checkOut) return [];
   const steps: JourneyStep[] = [];
   const eveBeforeCheckout = toISODate(addDays(parseISODate(args.checkOut), -1));
   const daytime = hour >= QUIET_BEFORE && hour < QUIET_FROM;
