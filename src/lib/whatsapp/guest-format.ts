@@ -1,3 +1,4 @@
+import type { JourneyStep } from "@/lib/whatsapp/guest-copy";
 /**
  * Words for guests who message the Lime Kraft Stays team number. The number
  * used to be the business's own WhatsApp, so guests still write to it; the
@@ -36,5 +37,44 @@ export function formatGuestForward(args: {
     what,
     "",
     `_${args.replyNote ?? "They got an automatic reply that the team will get back to them."} Please call or message them from your own phone._`,
+  ].join("\n");
+}
+
+const STEP_NAMES: Record<JourneyStep, string> = {
+  BOOKING_CONFIRMED: "booking confirmation",
+  CHECKIN_DETAILS: "check-in details",
+  SETTLED_IN: "settled-in menu",
+  CHECKOUT_REMINDER: "check-out reminder",
+};
+
+/** Meta's delivery failure codes, in plain words. */
+export function undeliveredReason(error?: string): string {
+  const code = Number(error?.match(/^\d+/)?.[0]);
+  if (code === 131026) return "WhatsApp couldn't deliver it to this number. It may not be on WhatsApp, or the number may be wrong.";
+  if (code === 131049) return "WhatsApp held it back to limit how many business messages this number gets.";
+  if (code === 131050) return "The guest has stopped business messages on WhatsApp.";
+  if (code === 131042) return "There's a problem with the WhatsApp account's payment method.";
+  return "WhatsApp didn't say why.";
+}
+
+/** The team's alert when a guest's automatic message didn't arrive. */
+export function formatUndeliveredAlert(args: {
+  guestName: string;
+  phone: string;
+  code: string;
+  home: string;
+  step: JourneyStep;
+  reason?: string;
+}): string {
+  const digits = args.phone.replace(/\D/g, "");
+  return [
+    "⚠️ *Guest message didn't arrive*",
+    "",
+    `👤 ${args.guestName} · ${digits ? displayPhone(digits) : "no number"}`,
+    `🏠 ${args.code}, ${args.home}`,
+    "",
+    `The ${STEP_NAMES[args.step] ?? "automatic message"} didn't reach them. ${undeliveredReason(args.reason)}`,
+    "",
+    "_Please check the number on the booking and message or call them from your own phone._",
   ].join("\n");
 }

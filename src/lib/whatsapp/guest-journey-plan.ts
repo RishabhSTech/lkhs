@@ -7,20 +7,22 @@ export function indiaClock(now: Date): { day: string; hour: number } {
   return { day: shifted.toISOString().slice(0, 10), hour: shifted.getUTCHours() };
 }
 
-/** Guests hear from us between 9 AM and 9 PM India time, apart from a new booking's confirmation and check-in details. */
+/** Guests hear from us between 9 AM and 10 PM India time, apart from the messages below that can't wait. */
 export const QUIET_BEFORE = 9;
-export const QUIET_FROM = 21;
+export const QUIET_FROM = 22;
+/** The check-out reminder goes from 10 PM the night before check-out. */
+export const CHECKOUT_REMINDER_FROM = 22;
 
 /**
- * Which automatic message, if any, a booking is due for right now:
+ * Which automatic messages a booking is due for right now, in the order they go:
  * - the booking confirmation as soon as the booking has a guest number, at
- *   any hour, up to and including arrival day, so a late or same-day booking
- *   still hears back straight away;
- * - check-in details from 10 AM on arrival day, and for a booking made that
- *   evening also after 9 PM, so a guest arriving tonight isn't left without them;
- * - the settled-in menu from 4 PM on arrival day, or any day of the stay
- *   for a guest whose number arrived after check-in (daytime only);
- * - the check-out reminder from 7 PM the day before check-out (daytime only).
+ *   any hour, up to and including arrival day;
+ * - check-in details from 10 AM on arrival day, until midnight, so a guest
+ *   booked for tonight gets them straight after the confirmation;
+ * - the settled-in menu from 4 PM on arrival day, or any day of the stay for
+ *   a guest whose number arrived after check-in, between 9 AM and 10 PM;
+ * - the check-out reminder from 10 PM the night before check-out, until
+ *   midnight (on a one-night stay that's the arrival night).
  * Nothing goes out on check-out day. Steps already sent are left out by the caller.
  */
 export function dueSteps(args: { checkIn: string; checkOut: string; now: Date }): JourneyStep[] {
@@ -29,14 +31,18 @@ export function dueSteps(args: { checkIn: string; checkOut: string; now: Date })
   const steps: JourneyStep[] = [];
   const eveBeforeCheckout = toISODate(addDays(parseISODate(args.checkOut), -1));
   const daytime = hour >= QUIET_BEFORE && hour < QUIET_FROM;
+  const reminderTime = day === eveBeforeCheckout && hour >= CHECKOUT_REMINDER_FROM;
 
   if (day <= args.checkIn) steps.push("BOOKING_CONFIRMED");
   if (day === args.checkIn && hour >= 10) steps.push("CHECKIN_DETAILS");
-  if (!daytime) return steps;
-  const staying = day >= args.checkIn;
-  if (staying && (day > args.checkIn || hour >= 16) && !(day === eveBeforeCheckout && hour >= 19)) steps.push("SETTLED_IN");
-  if (day === eveBeforeCheckout && hour >= 19) steps.push("CHECKOUT_REMINDER");
+  if (daytime && day >= args.checkIn && (day > args.checkIn || hour >= 16)) steps.push("SETTLED_IN");
+  if (reminderTime) steps.push("CHECKOUT_REMINDER");
   return steps;
+}
+
+/** Steps that go together in one run: check-in details straight after a same-day booking's confirmation. */
+export function goesWithNext(step: JourneyStep): boolean {
+  return step === "BOOKING_CONFIRMED";
 }
 
 /** Google Maps link for a home, from its pin or else its address. */

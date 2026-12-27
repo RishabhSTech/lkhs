@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getMessageTemplates, flattenTemplateParam, sendWhatsAppTemplate } from "@/lib/whatsapp/client";
 import { dayLabel, shortHomeName, shortTime } from "@/lib/whatsapp/digest-format";
 import { JOURNEY_TEMPLATES, NEXT_JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
-import { countTemplateBlanks, dueSteps, indiaClock, journeyParams, mapLink } from "@/lib/whatsapp/guest-journey-plan";
+import { countTemplateBlanks, dueSteps, goesWithNext, indiaClock, journeyParams, mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName } from "@/lib/whatsapp/guest-link";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
 import { teamTemplateLanguage } from "@/lib/whatsapp/team";
@@ -11,6 +11,33 @@ import { parseISODate, toISODate } from "@/lib/dates";
 import { operatingProperty } from "@/lib/property/back-office";
 
 const MAX_ATTEMPTS = 3;
+const SENDING = "SENDING";
+/** A claim older than this is a run that stopped halfway, so the step can be taken again. */
+const STALE_CLAIM_MS = 10 * 60_000;
+
+/**
+ * Marks a step as being sent. False when another run has it: a new step
+ * whose row already exists, or a retry someone else picked up first.
+ */
+async function claimStep(
+  reservationId: string,
+  step: string,
+  prior: { status: string; attempts: number } | undefined,
+): Promise<boolean> {
+  if (!prior) {
+    try {
+      await db.guestJourneyMessage.create({ data: { reservationId, step, status: SENDING } });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const { count } = await db.guestJourneyMessage.updateMany({
+    where: { reservationId, step, status: prior.status, attempts: prior.attempts },
+    data: { status: SENDING, attempts: { increment: 1 } },
+  });
+  return count === 1;
+}
 
 const CHECK_IN_PIECES = ["CHECK_IN", "LOCATION", "WIFI", "WIFI_NAME", "WIFI_PASSWORD", "HOUSE_CODE", "HOST_CONTACT", "GOOD_TO_KNOW"] as const;
 type Saved = Partial<Record<(typeof CHECK_IN_PIECES)[number], string>>;
@@ -26,10 +53,15 @@ async function savedPieces(propertyId: string): Promise<Saved> {
 
 /**
  * Sends each booking with a guest WhatsApp number the journey message it's
- * due for (see dueSteps). Runs every 5 minutes in the worker. A step goes
+ * due for (see dueSteps). Runs every 5 minutes in the worker, and for one
+ * booking straight away when its guest number is added (on the site or by
+ * the guest sending their booking code). A step goes
  * out once; a template Meta hasn't approved yet is skipped until it is.
  */
-export async function runGuestJourney(now = new Date()): Promise<{ sent: number; failed: number }> {
+export async function runGuestJourney(
+  now = new Date(),
+  options: { reservationId?: string } = {},
+): Promise<{ sent: number; failed: number }> {
   const { day } = indiaClock(now);
   const templates = await getMessageTemplates();
   if (!templates) return { sent: 0, failed: 0 };
@@ -43,6 +75,7 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
   const today = parseISODate(day);
   const bookings = await db.reservation.findMany({
     where: {
+      ...(options.reservationId ? { id: options.reservationId } : {}),
       status: "CONFIRMED",
       checkOut: { gt: today },
       guest: { phone: { not: null } },
@@ -70,22 +103,30 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
     if (!phone) continue;
     const steps = dueSteps({ checkIn: toISODate(b.checkIn), checkOut: toISODate(b.checkOut), now });
     if (!steps.length) continue;
-    const done = await db.guestJourneyMessage.findMany({ where: { reservationId: b.id }, select: { step: true, status: true, attempts: true } });
+    const done = await db.guestJourneyMessage.findMany({ where: { reservationId: b.id }, select: { step: true, status: true, attempts: true, updatedAt: true } });
+    const staleBefore = new Date(Date.now() - STALE_CLAIM_MS);
 
     for (const step of steps) {
       const prior = done.find((d) => d.step === step);
-      if (prior && (prior.status === "SENT" || prior.attempts >= MAX_ATTEMPTS)) continue;
+      // Only a send Meta refused is tried again; anything it took (sent, delivered, read, or undelivered) is done.
+      const stuck = prior?.status === SENDING && prior.updatedAt < staleBefore;
+      if (prior && !stuck && (prior.status !== "FAILED" || prior.attempts >= MAX_ATTEMPTS)) continue;
       // The newer wording once Meta approves it, the first version until then.
       const template = [NEXT_JOURNEY_TEMPLATES[step], JOURNEY_TEMPLATES[step]].find((name) => approved.has(name));
       if (!template) continue;
+      // Claim the step first, so the worker and a straight-away run can't both send it.
+      // Another run holding it is sending this booking's messages, so leave the rest to that run.
+      if (!(await claimStep(b.id, step, prior))) break;
 
       const params = (await paramsFor(step, b, approved.get(template))).map((p) => flattenTemplateParam(p, 600));
       const result = await sendWhatsAppTemplate(phone, template, teamTemplateLanguage(), params);
-      if (result.status === "LOGGED") continue;
-      await db.guestJourneyMessage.upsert({
+      if (result.status === "LOGGED") {
+        await db.guestJourneyMessage.deleteMany({ where: { reservationId: b.id, step, status: SENDING } });
+        continue;
+      }
+      await db.guestJourneyMessage.update({
         where: { reservationId_step: { reservationId: b.id, step } },
-        create: { reservationId: b.id, step, status: result.status, error: result.error ?? null },
-        update: { status: result.status, error: result.error ?? null, attempts: { increment: 1 } },
+        data: { status: result.status, error: result.error ?? null, waMessageId: result.waMessageId ?? null },
       });
       if (result.status === "FAILED") {
         failed += 1;
@@ -95,7 +136,7 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
       }
       // One message per booking per run, so a guest linked late doesn't get a burst;
       // the one exception is check-in details right after a same-day booking's confirmation.
-      if (step !== "BOOKING_CONFIRMED") break;
+      if (!goesWithNext(step)) break;
     }
   }
   return { sent, failed };

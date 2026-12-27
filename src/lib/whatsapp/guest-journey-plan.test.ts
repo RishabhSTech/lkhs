@@ -21,20 +21,23 @@ describe("dueSteps", () => {
     expect(dueSteps({ ...stay, now: at("2026-12-26T04:30:00Z") })).toEqual(["BOOKING_CONFIRMED", "CHECKIN_DETAILS"]);
     expect(dueSteps({ ...stay, now: at("2026-12-26T10:30:00Z") })).toEqual(["BOOKING_CONFIRMED", "CHECKIN_DETAILS", "SETTLED_IN"]);
   });
-  it("still welcomes a booking made after 9 PM for the same night", () => {
-    // 10:33 PM India time on arrival day.
-    expect(dueSteps({ checkIn: "2026-12-26", checkOut: "2026-12-27", now: at("2026-12-26T17:03:00Z") })).toEqual([
+  it("keeps the settled-in menu to 9 AM to 10 PM", () => {
+    const long = { checkIn: "2026-12-26", checkOut: "2026-12-29" };
+    expect(dueSteps({ ...long, now: at("2026-12-27T16:00:00Z") })).toEqual(["SETTLED_IN"]);
+    expect(dueSteps({ ...long, now: at("2026-12-27T16:40:00Z") })).toEqual([]);
+    expect(dueSteps({ ...long, now: at("2026-12-27T01:00:00Z") })).toEqual([]);
+  });
+  it("sends the check-out reminder from 10 PM the night before, until midnight", () => {
+    expect(dueSteps({ ...stay, now: at("2026-12-27T15:00:00Z") })).toEqual(["SETTLED_IN"]);
+    expect(dueSteps({ ...stay, now: at("2026-12-27T16:35:00Z") })).toEqual(["CHECKOUT_REMINDER"]);
+    expect(dueSteps({ ...stay, now: at("2026-12-27T18:20:00Z") })).toEqual(["CHECKOUT_REMINDER"]);
+  });
+  it("gives a one-night booking made at 10:03 PM everything it still needs that night", () => {
+    expect(dueSteps({ checkIn: "2026-12-27", checkOut: "2026-12-28", now: at("2026-12-27T16:33:00Z") })).toEqual([
       "BOOKING_CONFIRMED",
       "CHECKIN_DETAILS",
+      "CHECKOUT_REMINDER",
     ]);
-  });
-  it("keeps the settled-in menu and check-out reminder to the daytime", () => {
-    expect(dueSteps({ ...stay, now: at("2026-12-27T16:00:00Z") })).toEqual([]);
-    expect(dueSteps({ ...stay, now: at("2026-12-27T01:00:00Z") })).toEqual([]);
-  });
-  it("sends the check-out reminder from 7 PM the day before", () => {
-    expect(dueSteps({ ...stay, now: at("2026-12-27T13:00:00Z") })).toEqual(["SETTLED_IN"]);
-    expect(dueSteps({ ...stay, now: at("2026-12-27T13:35:00Z") })).toEqual(["CHECKOUT_REMINDER"]);
   });
   it("sends nothing on check-out day", () => {
     expect(dueSteps({ ...stay, now: at("2026-12-28T06:30:00Z") })).toEqual([]);
