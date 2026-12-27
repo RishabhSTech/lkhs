@@ -2,7 +2,7 @@
 import { db } from "@/lib/db";
 import { getMessageTemplates, flattenTemplateParam, sendWhatsAppTemplate } from "@/lib/whatsapp/client";
 import { dayLabel, shortHomeName, shortTime } from "@/lib/whatsapp/digest-format";
-import { JOURNEY_TEMPLATES, NEXT_JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
+import { CHECKOUT_TODAY_TEMPLATE, JOURNEY_TEMPLATES, NEXT_JOURNEY_TEMPLATES, type JourneyStep } from "@/lib/whatsapp/guest-copy";
 import { countTemplateBlanks, dueSteps, indiaClock, journeyParams, mapLink } from "@/lib/whatsapp/guest-journey-plan";
 import { firstName } from "@/lib/whatsapp/guest-link";
 import { maskPhone, normalizeWhatsAppPhone } from "@/lib/whatsapp/phone";
@@ -44,7 +44,7 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
   const bookings = await db.reservation.findMany({
     where: {
       status: "CONFIRMED",
-      checkOut: { gt: today },
+      checkOut: { gte: today },
       guest: { phone: { not: null } },
       property: operatingProperty,
     },
@@ -68,7 +68,8 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
   for (const b of bookings) {
     const phone = normalizeWhatsAppPhone(b.guest.phone);
     if (!phone) continue;
-    const steps = dueSteps({ checkIn: toISODate(b.checkIn), checkOut: toISODate(b.checkOut), now });
+    const checkOut = toISODate(b.checkOut);
+    const steps = dueSteps({ checkIn: toISODate(b.checkIn), checkOut, now, checkoutBy: b.property.checkOutBy });
     if (!steps.length) continue;
     const done = await db.guestJourneyMessage.findMany({ where: { reservationId: b.id }, select: { step: true, status: true, attempts: true } });
 
@@ -76,7 +77,9 @@ export async function runGuestJourney(now = new Date()): Promise<{ sent: number;
       const prior = done.find((d) => d.step === step);
       if (prior && (prior.status === "SENT" || prior.attempts >= MAX_ATTEMPTS)) continue;
       // The newer wording once Meta approves it, the first version until then.
-      const template = [NEXT_JOURNEY_TEMPLATES[step], JOURNEY_TEMPLATES[step]].find((name) => approved.has(name));
+      // On check-out day the reminder needs its "today" wording, never the evening's "tomorrow".
+      const names = day === checkOut ? [CHECKOUT_TODAY_TEMPLATE] : [NEXT_JOURNEY_TEMPLATES[step], JOURNEY_TEMPLATES[step]];
+      const template = names.find((name) => approved.has(name));
       if (!template) continue;
 
       const params = (await paramsFor(step, b, approved.get(template))).map((p) => flattenTemplateParam(p, 600));

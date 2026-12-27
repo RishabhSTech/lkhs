@@ -28,6 +28,14 @@ export const NEXT_JOURNEY_TEMPLATES: Record<keyof typeof JOURNEY_TEMPLATES, stri
 
 export type JourneyStep = keyof typeof JOURNEY_TEMPLATES;
 
+/**
+ * The check-out reminder for the morning of check-out day, for a booking that
+ * missed the evening before (made late, or linked to a number late). The
+ * evening templates say "tomorrow", so this one says "today". Until Meta
+ * approves it, nothing goes out on check-out day.
+ */
+export const CHECKOUT_TODAY_TEMPLATE = "lks_checkout_today";
+
 /** Buttons on the settled-in message and the check-out reminder, as guests see them. */
 export const MENU = {
   CLEANING: "Request cleaning",
@@ -216,6 +224,12 @@ export const TEMPLATE_DRAFTS: Record<JourneyStep, TemplateDraft> = {
     ].join("\n"),
     buttons: [MENU.ON_TIME, MENU.MORE_TIME],
   },
+};
+
+/** The words for CHECKOUT_TODAY_TEMPLATE, to submit in WhatsApp Manager. Same blanks and buttons as the evening reminder. */
+export const CHECKOUT_TODAY_DRAFT: TemplateDraft = {
+  ...TEMPLATE_DRAFTS.CHECKOUT_REMINDER,
+  body: TEMPLATE_DRAFTS.CHECKOUT_REMINDER.body.replace("check-out is *tomorrow by {{3}}*", "check-out is *today by {{3}}*"),
 };
 
 /** Words for buttons and lists sent inside a guest's open chat. */
