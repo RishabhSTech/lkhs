@@ -32,6 +32,7 @@ const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 const LISTING_ALIASES = [
   { listing: "sapphire", property: "bluehouse2bhk" }, // "Sapphire 2BHK" is LKS · Blue House 2BHK
   { listing: "gathervilla2bhk", property: "gather3bhk" }, // "LKS · GATHER VILLA 2BHK" is Gather 3 BHK
+  { listing: "gathervilla2bhk", property: "thegathervilla" }, // ...since renamed "The Gather Villa | 3BHK"
 ];
 
 export function resolveListingAlias(hint: string, properties: Candidate[]): Candidate | null {
@@ -95,6 +96,45 @@ export function rankProperties(hint: string, properties: Candidate[]) {
     .sort((a, b) => b.score - a.score);
 }
 
+/** The one property that stands out for this text, or null when none does. */
+function confidentMatch(text: string, properties: Candidate[]) {
+  const [best, runnerUp] = rankProperties(text, properties);
+  if (!best || best.score < MIN_SCORE) return null;
+  if (runnerUp && best.score - runnerUp.score < MIN_MARGIN_OVER_RUNNER_UP) return null;
+  return best;
+}
+
+/**
+ * OTA titles read "name · feature · feature". This is just the name (keeping
+ * the "LKS" brand prefix if the title starts with it), so that features like
+ * "Private Balcony" can't pull a booking towards a home with a private terrace.
+ */
+export function listingName(title: string) {
+  const [first = "", second] = title.split(/[·|]/).map((part) => part.trim()).filter(Boolean);
+  return squash(first) === "lks" && second ? `${first} ${second}` : first;
+}
+
+/** Whether the text uses a word, other than a size like "2BHK", that only this property uses. */
+function namesOnly(text: string, propertyId: string, properties: Candidate[]) {
+  return normalize(text).some((word) => {
+    if (/^\d/.test(word)) return false;
+    const users = properties.filter((p) => normalize(`${p.propertyName} ${p.locationArea}`).includes(word));
+    return users.length === 1 && users[0].propertyId === propertyId;
+  });
+}
+
+/**
+ * The whole title first; if that is too close to call, the listing's name on
+ * its own, which must then include a word that is this home's alone.
+ */
+export function pickProperty(hint: string, properties: Candidate[]) {
+  const whole = confidentMatch(hint, properties);
+  if (whole) return whole;
+  const name = listingName(hint);
+  const byName = confidentMatch(name, properties);
+  return byName && namesOnly(name, byName.propertyId, properties) ? byName : null;
+}
+
 export async function matchPropertyByHint(hint: string): Promise<{ propertyId: string; propertyName: string; confidence: number } | null> {
   const trimmed = hint.trim();
   if (!trimmed) return null;
@@ -112,11 +152,8 @@ export async function matchPropertyByHint(hint: string): Promise<{ propertyId: s
   const aliased = resolveListingAlias(trimmed, candidates);
   if (aliased) return { propertyId: aliased.propertyId, propertyName: aliased.propertyName, confidence: 1 };
 
-  const scored = rankProperties(trimmed, candidates);
-
-  const [best, runnerUp] = scored;
-  if (!best || best.score < MIN_SCORE) return null;
-  if (runnerUp && best.score - runnerUp.score < MIN_MARGIN_OVER_RUNNER_UP) return null;
+  const best = pickProperty(trimmed, candidates);
+  if (!best) return null;
 
   return { propertyId: best.propertyId, propertyName: best.propertyName, confidence: best.score };
 }
