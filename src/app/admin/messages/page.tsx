@@ -12,6 +12,8 @@ import { LogOtaMessageDialog } from "@/components/admin/log-ota-message-dialog";
 import { MailboxInboxFeed } from "@/components/admin/mailbox-inbox-feed";
 import { buildInboxThreads, OTA_SOURCE_LABELS } from "@/lib/mailbox/inbox-threads";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
+import { NOTIFICATIONS_ARE_LOGGED_ONLY } from "@/lib/notifications/provider";
+import { cn } from "@/lib/utils";
 import { OFFICE_ROLES } from "@/lib/auth/roles";
 
 export const dynamic = "force-dynamic";
@@ -62,9 +64,9 @@ export default async function MessagesPage() {
       />
 
       <p className="mt-5 rounded-lg bg-muted/60 p-4 text-sm leading-relaxed text-muted-foreground">
-        No email, SMS or WhatsApp provider is connected here, so outbound
-        messages are logged rather than delivered. Inbound messages are
-        different - every one (website, chat, or an OTA message you log
+        {NOTIFICATIONS_ARE_LOGGED_ONLY &&
+          "No email provider is connected here, so outbound messages are logged rather than delivered. "}
+        Every inbound message (website, chat, or an OTA message you log
         below) fires an instant push + email alert. Turn that on from the
         bell icon in the top bar, and use &ldquo;Log OTA message&rdquo; to
         bring in an Airbnb/Booking.com/Agoda message the moment you see it -
@@ -156,7 +158,13 @@ export default async function MessagesPage() {
                               {m.subject}
                             </p>
                           )}
-                          <p className="mt-1 line-clamp-2 text-xs whitespace-pre-line text-muted-foreground">
+                          <p
+                            className={cn(
+                              "mt-1 text-xs break-words whitespace-pre-line text-muted-foreground",
+                              // What someone wrote to us is shown whole; only our own long templates are cut short.
+                              m.direction !== "INBOUND" && "line-clamp-2",
+                            )}
+                          >
                             {m.body}
                           </p>
                           <p className="mt-2 text-[0.6875rem] text-muted-foreground/70">

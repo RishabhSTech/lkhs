@@ -42,6 +42,9 @@ export async function POST(request: Request) {
     type: "CONTACT_MESSAGE",
     title: "New contact form message",
     body: `${name} - ${message.slice(0, 120)}${message.length > 120 ? "…" : ""}`,
+    // The team's email copy carries the whole message and where to reply; the
+    // in-app notice and push keep the short line above.
+    details: ["", `From: ${name}`, `Email: ${email}`, `Phone: ${phone ?? "-"}`, "", message],
     severity: "WARNING",
     link: "/admin/messages",
   });
