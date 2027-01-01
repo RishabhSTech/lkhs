@@ -39,6 +39,7 @@ export function PLStatement({
         <Group label="Less" className="mt-4" />
         <Line label="Channel commission" value={-pl.otaFees} indent />
         <Line label="Payment processing" value={-pl.paymentFees} indent />
+        <Line label="Tax withheld" value={-pl.hostTax} indent />
         <Line label="Net revenue" value={pl.netRevenue} subtotal />
 
         <Group label="Operating expenses" className="mt-4" />

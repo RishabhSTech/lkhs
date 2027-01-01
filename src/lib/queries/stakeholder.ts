@@ -5,7 +5,7 @@ import {
 } from "@/lib/dates";
 import {
   buildCapitalPosition, buildChannelProfitability, buildMonthlySeries, buildPL,
-  type TxWithCategory,
+  type TxWithCategory, totalCosts,
 } from "@/lib/finance/calculations";
 
 /**
@@ -75,9 +75,7 @@ export async function getStakeholderPortfolio(stakeholderId: string) {
       revenue: acc.revenue + p.pl.grossRevenue,
       expenses:
         acc.expenses +
-        p.pl.operatingExpenses +
-        p.pl.otaFees +
-        p.pl.paymentFees,
+        totalCosts(p.pl),
       net: acc.net + p.pl.netOperatingIncome,
     }),
     { invested: 0, revenue: 0, expenses: 0, net: 0 },

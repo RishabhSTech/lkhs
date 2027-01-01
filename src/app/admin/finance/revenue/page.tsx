@@ -57,7 +57,7 @@ export default async function RevenuePage({ searchParams }: PageProps<"/admin/fi
       <div className="mt-4">
         <PageHeader
           title="Revenue"
-          description="Where the money comes from, and what's left after fees."
+          description="Where the money comes from, and what's left after fees and tax."
         />
       </div>
 
@@ -82,8 +82,8 @@ export default async function RevenuePage({ searchParams }: PageProps<"/admin/fi
           }
         />
         <KpiCard
-          label="Channel fees"
-          value={formatINRCompact(finance.period.otaFees)}
+          label="Channel fees and tax"
+          value={formatINRCompact(finance.period.otaFees + finance.period.hostTax)}
         />
         <KpiCard
           label="Payment fees"

@@ -100,7 +100,7 @@ export async function GET(request: Request) {
       name: p.name,
       locationArea: p.locationArea,
       grossRevenue: pl.grossRevenue,
-      otaFees: pl.otaFees,
+      otaFees: pl.otaFees + pl.hostTax,
       paymentFees: pl.paymentFees,
       netRevenue: pl.netRevenue,
       operatingExpenses: pl.operatingExpenses,
@@ -119,7 +119,7 @@ export async function GET(request: Request) {
   }
 
   const csv = toCsv([
-    ["Property", "Location", "Gross revenue", "OTA fees", "Payment fees", "Net revenue", "Operating expenses", "Net operating income"],
+    ["Property", "Location", "Gross revenue", "OTA fees and tax", "Payment fees", "Net revenue", "Operating expenses", "Net operating income"],
     ...portfolioRows.map((r) => [
       r.name,
       r.locationArea,

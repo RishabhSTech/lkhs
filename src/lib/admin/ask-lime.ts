@@ -5,7 +5,7 @@ import {
   addDays, endOfMonthUTC, startOfMonthUTC, todayUTC,
 } from "@/lib/dates";
 import {
-  buildCapitalPosition, buildPL, PL_TRANSACTION_SELECT, type TxWithCategory,
+  buildCapitalPosition, buildPL, PL_TRANSACTION_SELECT, type TxWithCategory, totalFees,
 } from "@/lib/finance/calculations";
 import { formatDateLong, formatINR, formatPercent } from "@/lib/format";
 
@@ -294,7 +294,7 @@ async function revenueSummary(q: string): Promise<AskLimeAnswer> {
       answer: `${named.name} generated ${formatINR(pl.grossRevenue)} ${period}.`,
       detail: [
         { label: "Gross revenue", value: formatINR(pl.grossRevenue) },
-        { label: "Channel + payment fees", value: formatINR(pl.otaFees + pl.paymentFees) },
+        { label: "Fees and tax withheld", value: formatINR(totalFees(pl)) },
         { label: "Operating expenses", value: formatINR(pl.operatingExpenses) },
         { label: "Net operating income", value: formatINR(pl.netOperatingIncome) },
       ],

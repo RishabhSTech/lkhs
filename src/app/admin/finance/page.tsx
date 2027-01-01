@@ -14,6 +14,7 @@ import { formatINR, formatINRCompact, formatPercent } from "@/lib/format";
 
 import { requirePortfolioAccess } from "@/lib/auth/guards";
 import { FINANCE_ROLES } from "@/lib/auth/roles";
+import { totalCosts, totalFees } from "@/lib/finance/calculations";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function FinanceOverviewPage({ searchParams }: PageProps<"/
   const query = periodQuery(period);
   const finance = await getPortfolioFinance(period);
   const pl = finance.period;
-  const expenses = pl.operatingExpenses + pl.otaFees + pl.paymentFees;
+  const expenses = totalCosts(pl);
 
   return (
     <AdminPage>
@@ -84,16 +85,16 @@ export default async function FinanceOverviewPage({ searchParams }: PageProps<"/
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard label="Revenue" value={formatINRCompact(pl.grossRevenue)} hint={finance.upcomingRevenue > 0 ? `${formatINRCompact(pl.grossRevenue - finance.upcomingRevenue)} earned · ${formatINRCompact(finance.upcomingRevenue)} upcoming` : `Gross, all channels · ${period.label}`} />
-        <KpiCard label="Expenses" value={formatINRCompact(expenses)} hint="Operating + channel + payment fees" />
+        <KpiCard label="Expenses" value={formatINRCompact(expenses)} hint="Operating + fees and tax withheld" />
         <KpiCard
           label="Net operating income"
           value={formatINRCompact(pl.netOperatingIncome)}
           hint={pl.grossRevenue > 0 ? `${formatPercent((pl.netOperatingIncome / pl.grossRevenue) * 100)} margin` : undefined}
           tone={pl.netOperatingIncome < 0 ? "critical" : "default"}
         />
-        <KpiCard label="Net revenue" value={formatINRCompact(pl.netRevenue)} hint="Revenue after channel + payment fees" />
+        <KpiCard label="Net revenue" value={formatINRCompact(pl.netRevenue)} hint="Revenue after fees and tax withheld" />
         <KpiCard label="Operating expenses" value={formatINRCompact(pl.operatingExpenses)} />
-        <KpiCard label="Channel fees" value={formatINRCompact(pl.otaFees + pl.paymentFees)} />
+        <KpiCard label="Fees and tax" value={formatINRCompact(totalFees(pl))} />
         <KpiCard
           label="Funds deployed"
           value={formatINRCompact(finance.capital.totalFundsDeployed)}

@@ -6,7 +6,7 @@ import {
 import {
   buildBreakEven, buildBudgetVariance, buildCapitalPosition,
   buildChannelProfitability, buildPeriodSeries, buildPL,
-  PL_TRANSACTION_SELECT, type TxWithCategory,
+  PL_TRANSACTION_SELECT, type TxWithCategory, withheldTaxEntries,
 } from "@/lib/finance/calculations";
 import { onOperatingProperty, operatingProperty } from "@/lib/property/back-office";
 import type { Period } from "@/lib/finance/period";
@@ -141,6 +141,7 @@ export async function getExpenses(options?: {
   return db.transaction.findMany({
     where: {
       type: { in: ["EXPENSE", "INVESTMENT", "DEPOSIT_OUT"] },
+      NOT: withheldTaxEntries,
       ...onOperatingProperty,
       ...(options?.propertyId
         ? { propertyId: options.propertyId }

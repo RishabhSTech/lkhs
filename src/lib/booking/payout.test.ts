@@ -3,9 +3,11 @@ import { Prisma } from "@prisma/client";
 import { finalPayout, withheldTax } from "./payout";
 
 describe("withheldTax", () => {
-  it("withholds 5% of an Airbnb amount", () => {
-    expect(withheldTax("AIRBNB", 5248.96)).toBe(262.45);
-    expect(finalPayout({ total: 5248.96, platformFee: 0, hostTax: withheldTax("AIRBNB", 5248.96), otherCharges: 0 })).toBeCloseTo(4986.51, 2);
+  it("withholds 5% of the stay price, not of what the host earns", () => {
+    // Stay price 10,000 less the 15.5% service fee leaves the host 8,450.
+    expect(withheldTax("AIRBNB", 8450)).toBe(500);
+    expect(finalPayout({ total: 8450, platformFee: 0, hostTax: withheldTax("AIRBNB", 8450), otherCharges: 0 })).toBe(7950);
+    expect(withheldTax("AIRBNB", 10140)).toBe(600);
   });
 
   it("withholds nothing for other sources or empty amounts", () => {
