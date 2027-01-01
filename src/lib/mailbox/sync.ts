@@ -657,7 +657,7 @@ export async function upsertBookingFromEmail(args: {
             // without one the rate-card quote is guest-facing, so the usual
             // commission estimate applies.
             hasCustomFinancials: Boolean(extraction.amountTotal),
-            // Airbnb withholds 5% tax from the payout before paying the host.
+            // Airbnb withholds tax from the payout before paying the host.
             hostTax: new Prisma.Decimal(extraction.amountTotal ? withheldTax(source, extraction.amountTotal) : 0),
             internalNotes,
             rawData,

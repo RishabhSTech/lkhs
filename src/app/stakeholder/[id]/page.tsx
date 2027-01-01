@@ -10,6 +10,7 @@ import { ChannelProfitTable } from "@/components/admin/channel-profit-table";
 import { getCurrentStakeholder } from "@/lib/auth/current-user";
 import { getStakeholderProperty } from "@/lib/queries/stakeholder";
 import { formatINRCompact, formatPercent } from "@/lib/format";
+import { totalCosts } from "@/lib/finance/calculations";
 
 export const dynamic = "force-dynamic";
 
@@ -70,9 +71,7 @@ export default async function StakeholderPropertyPage({
         <KpiCard label="Total revenue" value={formatINRCompact(pl.grossRevenue)} />
         <KpiCard
           label="Total expenses"
-          value={formatINRCompact(
-            pl.operatingExpenses + pl.otaFees + pl.paymentFees,
-          )}
+          value={formatINRCompact(totalCosts(pl))}
         />
         <KpiCard
           label="Net operating income"

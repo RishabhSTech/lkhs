@@ -12,6 +12,7 @@ import { toISODate } from "@/lib/dates";
 import { formatINR, formatINRCompact, formatPercent } from "@/lib/format";
 import { requirePortfolioAccess } from "@/lib/auth/guards";
 import { OFFICE_ROLES } from "@/lib/auth/roles";
+import { totalCosts } from "@/lib/finance/calculations";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/admin/
             Channel profitability
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Net of commission and payment fees
+            Net of commission, payment fees and tax withheld
           </p>
           <div className="mt-4">
             <ChannelProfitTable channels={finance.channels} />
@@ -123,11 +124,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/admin/
                     {formatINRCompact(p.period.grossRevenue)}
                   </td>
                   <td className="py-2.5 tabular-nums text-muted-foreground">
-                    {formatINRCompact(
-                      p.period.operatingExpenses +
-                        p.period.otaFees +
-                        p.period.paymentFees,
-                    )}
+                    {formatINRCompact(totalCosts(p.period))}
                   </td>
                   <td className="py-2.5 font-medium tabular-nums text-foreground">
                     {formatINRCompact(p.period.netOperatingIncome)}

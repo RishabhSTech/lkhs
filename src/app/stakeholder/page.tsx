@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/site/empty-state";
 import { getCurrentStakeholder } from "@/lib/auth/current-user";
 import { getStakeholderPortfolio } from "@/lib/queries/stakeholder";
 import { formatINR, formatINRCompact, formatPercent } from "@/lib/format";
+import { totalCosts } from "@/lib/finance/calculations";
 
 export const dynamic = "force-dynamic";
 
@@ -103,9 +104,7 @@ export default async function StakeholderDashboard() {
                         {formatINR(p.pl.grossRevenue)}
                       </td>
                       <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                        {formatINR(
-                          p.pl.operatingExpenses + p.pl.otaFees + p.pl.paymentFees,
-                        )}
+                        {formatINR(totalCosts(p.pl))}
                       </td>
                       <td className="px-4 py-3 font-medium tabular-nums text-foreground">
                         {formatINR(p.pl.netOperatingIncome)}

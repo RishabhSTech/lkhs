@@ -76,7 +76,7 @@ export async function buildPortfolioReportPdf(
       { label: "Property", width: 150 },
       { label: "Location", width: 110 },
       { label: "Gross revenue", width: 90, align: "right" },
-      { label: "OTA fees", width: 80, align: "right" },
+      { label: "OTA fees + tax", width: 80, align: "right" },
       { label: "Payment fees", width: 80, align: "right" },
       { label: "Net revenue", width: 90, align: "right" },
       { label: "Op. expenses", width: 90, align: "right" },

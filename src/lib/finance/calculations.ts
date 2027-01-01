@@ -35,6 +35,15 @@ type PLInput = {
   };
 };
 
+/**
+ * Prisma filter for the tax rows a booking posts. Expense lists leave them
+ * out: reports already count them with the fees.
+ */
+export const withheldTaxEntries = {
+  reservationId: { not: null },
+  category: { name: "Host Tax" },
+} satisfies Prisma.TransactionWhereInput;
+
 /** `PLInput` plus `reservation.source`, the extra field `buildChannelProfitability` needs. */
 type ChannelInput = PLInput & {
   reservation: { source: BookingSource } | null;
@@ -68,6 +77,21 @@ const FEE_TYPES: TransactionType[] = ["OTA_FEE", "PAYMENT_FEE"];
 const EXPENSE_TYPES: TransactionType[] = ["EXPENSE"];
 const INVESTMENT_TYPES: TransactionType[] = ["INVESTMENT"];
 
+/** The expense category a booking site's withheld tax is posted under. */
+export const HOST_TAX_CATEGORY = "Host Tax";
+
+/**
+ * Tax the booking site keeps back from a payout. It is stored as an expense,
+ * but reports count it with the fees: it never reaches us.
+ */
+function isHostTax(t: PLInput): boolean {
+  return t.type === "EXPENSE" && t.category.name === HOST_TAX_CATEGORY;
+}
+
+function isDeduction(t: PLInput): boolean {
+  return FEE_TYPES.includes(t.type) || isHostTax(t);
+}
+
 function sum(txs: PLInput[]): number {
   return txs.reduce((total, t) => total + Number(t.amount), 0);
 }
@@ -82,6 +106,9 @@ export type PLStatement = {
   revenueByCategory: { name: string; amount: number }[];
   otaFees: number;
   paymentFees: number;
+  /** Tax withheld from payouts by booking sites. */
+  hostTax: number;
+  /** What actually reaches us: gross less fees and withheld tax. */
   netRevenue: number;
   /** Running costs plus setup/investment spend - both come out of earnings. */
   operatingExpenses: number;
@@ -102,11 +129,12 @@ export function buildPL(txs: PLInput[]): PLStatement {
   }
   const otaFees = sum(txs.filter((t) => t.type === "OTA_FEE"));
   const paymentFees = sum(txs.filter((t) => t.type === "PAYMENT_FEE"));
-  const netRevenue = grossRevenue - otaFees - paymentFees;
+  const hostTax = sum(txs.filter(isHostTax));
+  const netRevenue = grossRevenue - otaFees - paymentFees - hostTax;
 
   // Setup/investment spend is paid back out of earnings, so it counts as an
   // expense in the period it's booked. Deposits stay out (they're refundable).
-  const expenseTxs = byTypes(txs, [...EXPENSE_TYPES, ...INVESTMENT_TYPES]);
+  const expenseTxs = byTypes(txs, [...EXPENSE_TYPES, ...INVESTMENT_TYPES]).filter((t) => !isHostTax(t));
   const operatingExpenses = sum(expenseTxs);
   const setupCosts = sum(byTypes(txs, INVESTMENT_TYPES));
 
@@ -128,6 +156,7 @@ export function buildPL(txs: PLInput[]): PLStatement {
       .sort((a, b) => b.amount - a.amount),
     otaFees,
     paymentFees,
+    hostTax,
     netRevenue,
     operatingExpenses,
     setupCosts,
@@ -137,6 +166,18 @@ export function buildPL(txs: PLInput[]): PLStatement {
     netOperatingIncome: netRevenue - operatingExpenses,
     depositsHeld: depositsIn - depositsOut,
   };
+}
+
+/** Everything taken out of a payout before it reaches us. */
+export function totalFees(pl: Pick<PLStatement, "otaFees" | "paymentFees" | "hostTax">): number {
+  return pl.otaFees + pl.paymentFees + pl.hostTax;
+}
+
+/** Fees and withheld tax plus running costs. */
+export function totalCosts(
+  pl: Pick<PLStatement, "otaFees" | "paymentFees" | "hostTax" | "operatingExpenses">,
+): number {
+  return totalFees(pl) + pl.operatingExpenses;
 }
 
 /** Revenue that is not the stay itself: mattresses, bookings passed to other flats, etc. */
@@ -206,7 +247,7 @@ export function buildChannelProfitability(
 
   for (const t of txs) {
     const isRevenue = REVENUE_TYPES.includes(t.type);
-    const isFee = FEE_TYPES.includes(t.type);
+    const isFee = isDeduction(t);
     if (!isRevenue && !isFee) continue;
 
     const source: BookingSource = t.reservation?.source ?? "OTHER";
@@ -242,14 +283,14 @@ export type BreakEven = {
 
 /**
  * Fixed costs come from recurring expense totals; the variable ratio is the
- * share of gross revenue consumed by OTA and payment fees.
+ * share of gross revenue consumed by fees and withheld tax.
  */
 export function buildBreakEven(
   txs: PLInput[],
   monthlyFixedCosts: number,
 ): BreakEven {
   const grossRevenue = sum(byTypes(txs, REVENUE_TYPES));
-  const fees = sum(byTypes(txs, FEE_TYPES));
+  const fees = sum(txs.filter(isDeduction));
   const variableCostRatio = grossRevenue > 0 ? fees / grossRevenue : 0;
 
   const breakEvenRevenue =
@@ -287,7 +328,7 @@ export function buildMonthlySeries(
     return {
       month: monthStart.toISOString().slice(0, 7),
       revenue: pl.grossRevenue,
-      expenses: pl.operatingExpenses + pl.otaFees + pl.paymentFees,
+      expenses: totalCosts(pl),
       net: pl.netOperatingIncome,
     };
   });
@@ -312,7 +353,7 @@ export function buildPeriodSeries(txs: PLInput[], period: Period): MonthlySeries
     return {
       month: key,
       revenue: pl.grossRevenue,
-      expenses: pl.operatingExpenses + pl.otaFees + pl.paymentFees,
+      expenses: totalCosts(pl),
       net: pl.netOperatingIncome,
     };
   });

@@ -27,7 +27,7 @@ export function PropertyExpenses({
   propertyId: string;
   periodLabel: string;
   expenses: PropertyExpenseRow[];
-  /** OTA + payment fees in the period, shown for reconciliation. */
+  /** OTA + payment fees and tax withheld in the period, shown for reconciliation. */
   channelFees: number;
 }) {
   const { openExpense } = useQuickAdd();
@@ -105,7 +105,7 @@ export function PropertyExpenses({
               Total
               {channelFees > 0 && (
                 <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  Channel fees of {formatINR(channelFees)} are counted in the P&amp;L, not listed here
+                  Fees and tax of {formatINR(channelFees)} are counted in the P&amp;L, not listed here
                 </span>
               )}
             </span>

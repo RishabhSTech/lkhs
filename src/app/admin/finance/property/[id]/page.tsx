@@ -20,6 +20,7 @@ import { formatINR, formatINRCompact, formatPercent } from "@/lib/format";
 
 import { requirePortfolioAccess } from "@/lib/auth/guards";
 import { FINANCE_ROLES } from "@/lib/auth/roles";
+import { totalCosts, totalFees, withheldTaxEntries } from "@/lib/finance/calculations";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function PropertyFinancePage({
         propertyId: id,
         type: { in: ["EXPENSE", "INVESTMENT", "DEPOSIT_OUT"] },
         date: periodDateFilter(period),
+        NOT: withheldTaxEntries,
       },
       include: { category: { select: { name: true } }, createdBy: { select: { name: true } } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
@@ -111,7 +113,7 @@ export default async function PropertyFinancePage({
         />
         <KpiCard
           label="Expenses"
-          value={formatINRCompact(pl.operatingExpenses + pl.otaFees + pl.paymentFees)}
+          value={formatINRCompact(totalCosts(pl))}
           hint={period.label}
         />
         <KpiCard
@@ -211,7 +213,7 @@ export default async function PropertyFinancePage({
         <PropertyExpenses
           propertyId={property.id}
           periodLabel={period.label}
-          channelFees={pl.otaFees + pl.paymentFees}
+          channelFees={totalFees(pl)}
           expenses={expenses.map((e) => ({
             id: e.id,
             propertyId: e.propertyId,

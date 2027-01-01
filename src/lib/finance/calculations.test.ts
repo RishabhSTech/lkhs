@@ -14,6 +14,7 @@ import {
   buildChannelProfitability,
   buildPL,
   extrasRevenue,
+  totalCosts,
   type TxWithCategory,
 } from "./calculations";
 
@@ -229,6 +230,31 @@ describe("buildChannelProfitability", () => {
     const rows2 = buildChannelProfitability([tx("REVENUE", 1_000, ACCOMMODATION, { reservation: null })]);
     expect(rows2).toHaveLength(1);
     expect(rows2[0].source).toBe("OTHER");
+  });
+});
+
+describe("tax withheld by a booking site", () => {
+  const HOST_TAX = category("Host Tax", "ONE_TIME_EXPENSE");
+  const airbnbStay = [
+    tx("REVENUE", 10_000, ACCOMMODATION, { reservation: { source: "AIRBNB" } }),
+    tx("EXPENSE", 592, HOST_TAX, { reservation: { source: "AIRBNB" } }),
+    tx("EXPENSE", 500, CLEANING_SUPPLIES, { reservation: { source: "AIRBNB" } }),
+  ];
+
+  it("counts as a channel fee, so net is what was really paid out", () => {
+    const [row] = buildChannelProfitability(airbnbStay);
+    expect(row.fees).toBe(592);
+    expect(row.netRevenue).toBe(9_408);
+  });
+
+  it("comes off net revenue and stays out of operating expenses", () => {
+    const pl = buildPL(airbnbStay);
+    expect(pl.hostTax).toBe(592);
+    expect(pl.netRevenue).toBe(9_408);
+    expect(pl.operatingExpenses).toBe(500);
+    expect(pl.netOperatingIncome).toBe(8_908);
+    expect(totalCosts(pl)).toBe(1_092);
+    expect(pl.expensesByCategory.map((e) => e.name)).toEqual(["Cleaning supplies"]);
   });
 });
 
